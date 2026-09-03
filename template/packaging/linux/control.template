@@ -1,0 +1,11 @@
+Package: ${PKG_NAME}
+Version: ${VERSION}
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: DevDogs <noreply@devildogtg.dmnsn.com>
+Depends: libc6, libicu76 | libicu74 | libicu72 | libicu71 | libicu70 | libicu67 | libicu66
+Homepage: https://github.com/DevilDogTG/DMNSN.Templates.AvaloniaApplication
+Description: A cross-platform Avalonia desktop application
+ Scaffolded from the dmnsn-avalonia dotnet new template. Replace this description
+ and the metadata above with your application's own.

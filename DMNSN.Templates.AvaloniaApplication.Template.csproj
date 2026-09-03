@@ -42,7 +42,12 @@
 		<NoDefaultExcludes>true</NoDefaultExcludes>
 		<EnableDefaultItems>false</EnableDefaultItems>
 		<IncludeBuildOutput>false</IncludeBuildOutput>
-		<NoWarn>$(NoWarn);NU5128</NoWarn>
+		<!--
+		  NU5128: a template pack has no lib/ folder.
+		  NU5110/NU5111: template/packaging/windows/build-installer.ps1 is template CONTENT, not a
+		  NuGet install hook - NuGet only warns because it sees a .ps1 outside tools/.
+		-->
+		<NoWarn>$(NoWarn);NU5128;NU5110;NU5111</NoWarn>
 
 		<IncludeContentInPack>true</IncludeContentInPack>
 		<ContentTargetFolders>content</ContentTargetFolders>

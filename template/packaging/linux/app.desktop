@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DMNSN.Templates.AvaloniaApplication
+GenericName=Avalonia Application
+Comment=A cross-platform Avalonia desktop application
+Exec=/usr/bin/${PKG_NAME} %U
+Icon=${PKG_NAME}
+Terminal=false
+Categories=Utility;
+StartupWMClass=DMNSN.Templates.AvaloniaApplication

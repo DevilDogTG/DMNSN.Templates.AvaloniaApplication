@@ -1,0 +1,49 @@
+// SEED job pipeline for this application.
+//
+// It builds nothing. It applies every cicd/jenkins/jobs/**/*.groovy file in THIS repo via the Job
+// DSL plugin, creating or updating the real Jenkins jobs - which then each run
+// cicd/jenkins/Jenkinsfile.
+//
+// This repo owns its own jobs (the modular model): the job definitions, this seed job, and the
+// pipeline they run all ship here. Nothing is copied into a central IaC repo. The cost is a
+// one-time manual bootstrap per repo - see README.md.
+pipeline {
+    agent { label 'docker-builder' }
+
+    options {
+        timestamps()
+        ansiColor('xterm')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '20'))
+    }
+
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+
+        stage('Apply Job DSL') {
+            steps {
+                // targets is scoped to THIS repo's jobs directory and must stay that way.
+                // removedJobAction IGNORE: a job whose .groovy file is deleted is left alone rather
+                // than auto-deleted (switching to DELETE lets this seed job destroy job history).
+                // sandbox true needs the authorize-project plugin + a build-authorization identity
+                // on this job - see README.md.
+                jobDsl(
+                    targets: 'cicd/jenkins/jobs/**/*.groovy',
+                    removedJobAction: 'IGNORE',
+                    removedViewAction: 'IGNORE',
+                    sandbox: true
+                )
+            }
+        }
+    }
+
+    post {
+        success { echo 'Job definitions applied - see this build\'s console for the per-file summary.' }
+        failure {
+            echo 'Job DSL failed - the console output names the offending .groovy file and line.'
+            echo 'If it mentions script approval or a missing user identity, re-check README.md.'
+        }
+    }
+}

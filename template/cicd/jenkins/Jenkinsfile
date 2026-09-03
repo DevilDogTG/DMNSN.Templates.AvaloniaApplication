@@ -1,0 +1,255 @@
+// Build/test/package/release pipeline for this application. Shared by two Jenkins jobs
+// (cicd/jenkins/jobs/app_{release,develop}.groovy): a release job that discovers only tags
+// matching `vX.Y.Z`, and a develop job that discovers only `feature/*` / `bugfix/*` branches.
+// Which one triggered this build is inferred from env.TAG_NAME vs env.BRANCH_NAME.
+//
+// The version has exactly one source of truth: version.json. This pipeline never writes to the
+// repository - a develop build produces <version>-dev.<BUILD_NUMBER> artifacts; a vX.Y.Z tag
+// build creates a GitHub Release after asserting the tag equals version.json.
+pipeline {
+    agent {
+        kubernetes {
+            defaultContainer 'dotnet'
+            // Inline pod so a scaffolded repo builds with no cluster change and pins its own SDK.
+            yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  imagePullSecrets:
+    - name: harbor-pull-credentials
+  containers:
+    - name: dotnet
+      image: harbor.dmnsn.com/build-images/dotnet10-sdk:latest
+      command: ['cat']
+      tty: true
+      resources:
+        requests: { cpu: '500m', memory: '1Gi' }
+        limits:   { cpu: '2',    memory: '4Gi' }
+      env:
+        - { name: DOTNET_CLI_TELEMETRY_OPTOUT, value: '1' }
+        - { name: DOTNET_NOLOGO,               value: '1' }
+        - { name: NUGET_PACKAGES,              value: /home/jenkins/agent/.nuget/packages }
+      volumeMounts:
+        - { name: nuget-cache, mountPath: /home/jenkins/agent/.nuget/packages }
+  volumes:
+    - { name: nuget-cache, emptyDir: {} }
+'''
+        }
+    }
+
+    options {
+        timestamps()
+        ansiColor('xterm')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        APP_NAME     = 'DMNSN.Templates.AvaloniaApplication'
+        SOLUTION     = 'DMNSN.Templates.AvaloniaApplication.slnx'
+        APP_PROJECT  = 'src/DMNSN.Templates.AvaloniaApplication/DMNSN.Templates.AvaloniaApplication.csproj'
+        ARTIFACT_DIR = 'artifacts'
+
+        // Which OS installers this repo produces: both | windows | linux. Seeded from
+        // `dotnet new --platforms`; edit here afterwards. The Windows stage additionally needs a
+        // Jenkins agent labelled `dotnet10-sdk-windows && velopack` - see cicd/README.md. Until one
+        // exists, keep this 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1.
+        PLATFORMS = 'PLATFORMS_DEFAULT'
+
+        // GitHub repository the Release is created on (release builds only).
+        // TODO: point this at the real repo, e.g. DevilDogTG/Acme.Cockpit.
+        GITHUB_REPO  = 'DevilDogTG/DMNSN.Templates.AvaloniaApplication'
+        GITHUB_TOKEN = credentials('github-pat')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    def scmVars = checkout scm
+                    env.GIT_COMMIT = scmVars.GIT_COMMIT
+                }
+                // checkout runs outside the 'dotnet' container (JENKINS-30600), so the workspace is
+                // owned by a different UID than later `sh` steps - avoid "dubious ownership".
+                sh 'git config --global --add safe.directory "$WORKSPACE"'
+            }
+        }
+
+        stage('Prepare') {
+            steps {
+                script {
+                    env.BASE_VERSION = sh(
+                        script: '''grep -oE '"version"[[:space:]]*:[[:space:]]*"[^"]+"' version.json | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1''',
+                        returnStdout: true
+                    ).trim()
+                    if (!env.BASE_VERSION) { error 'Could not read <version> from version.json.' }
+
+                    if (env.TAG_NAME) {
+                        def m = env.TAG_NAME =~ /^v(\d+\.\d+\.\d+)$/
+                        if (!m) { error "Tag '${env.TAG_NAME}' does not match 'vX.Y.Z'." }
+                        if (m[0][1] != env.BASE_VERSION) {
+                            error "Tag '${env.TAG_NAME}' != version.json '${env.BASE_VERSION}'. Bump version.json and re-tag."
+                        }
+                        env.BUILD_KIND = 'release'
+                        env.PACKAGE_VERSION = env.BASE_VERSION
+                    } else if (env.BRANCH_NAME) {
+                        env.BUILD_KIND = 'develop'
+                        env.PACKAGE_VERSION = "${env.BASE_VERSION}-dev.${env.BUILD_NUMBER}"
+                    } else {
+                        error 'Neither TAG_NAME nor BRANCH_NAME is set - expected a Multibranch tag or branch source.'
+                    }
+
+                    env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
+                    currentBuild.displayName =
+                        "#${env.BUILD_NUMBER} ${env.BUILD_KIND} ${env.PACKAGE_VERSION} ${env.GIT_SHORT_SHA}"
+                    echo "Build kind: ${env.BUILD_KIND}   Version: ${env.PACKAGE_VERSION}   Platforms: ${env.PLATFORMS}"
+                }
+            }
+        }
+
+        stage('Build & Test') {
+            steps {
+                sh '''
+                    set -eu
+                    dotnet restore "$SOLUTION"
+                    dotnet build "$SOLUTION" --configuration Release --no-restore -warnaserror \
+                        -p:Version="$PACKAGE_VERSION"
+                    dotnet test "$SOLUTION" --configuration Release --no-build \
+                        --logger "trx;LogFileName=test-results.trx" \
+                        --results-directory "$ARTIFACT_DIR/test-results"
+                '''
+            }
+        }
+
+        stage('Package') {
+            parallel {
+                stage('Linux .deb') {
+                    when { beforeAgent true; expression { env.PLATFORMS in ['both', 'linux'] } }
+                    steps {
+                        sh '''
+                            set -eu
+                            dotnet publish "$APP_PROJECT" --configuration Release \
+                                --runtime linux-x64 --self-contained true \
+                                -p:DebugType=embedded -p:Version="$PACKAGE_VERSION" \
+                                --output publish-linux
+
+                            chmod +x packaging/linux/build-deb.sh
+                            bash packaging/linux/build-deb.sh \
+                                --publish-dir publish-linux \
+                                --version "$PACKAGE_VERSION" \
+                                --out-dir "$ARTIFACT_DIR/linux"
+                        '''
+                        stash name: 'linux-deb', includes: "${ARTIFACT_DIR}/linux/**"
+                        archiveArtifacts artifacts: "${ARTIFACT_DIR}/linux/*.deb", fingerprint: true
+                    }
+                }
+
+                stage('Windows installer (Velopack)') {
+                    when { beforeAgent true; expression { env.PLATFORMS in ['both', 'windows'] } }
+                    // Requires a Windows Jenkins agent with .NET 10 SDK + the vpk global tool.
+                    // See cicd/README.md and the windows-jenkins-builder-node plan. Dormant until
+                    // such an agent exists (PLATFORMS defaults to 'linux').
+                    agent { label 'dotnet10-sdk-windows && velopack' }
+                    steps {
+                        bat 'git config --global --add safe.directory "%CD%"'
+                        checkout scm
+                        powershell '''
+                            $ErrorActionPreference = "Stop"
+                            dotnet publish "$env:APP_PROJECT" --configuration Release `
+                                --runtime win-x64 --self-contained true `
+                                -p:PublishSingleFile=true -p:DebugType=embedded `
+                                -p:Version="$env:PACKAGE_VERSION" --output publish-win
+                            if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+
+                            if (-not (Test-Path "publish-win/$env:APP_NAME.exe")) {
+                                throw "publish-win/$env:APP_NAME.exe missing - has <AssemblyName> changed?"
+                            }
+
+                            dotnet tool update --global vpk 2>&1 | Out-Null
+                            vpk pack `
+                                --packId      $env:APP_NAME `
+                                --packVersion $env:PACKAGE_VERSION `
+                                --packDir     publish-win `
+                                --mainExe     "$env:APP_NAME.exe" `
+                                --icon        "src/$env:APP_NAME/Assets/app-icon.ico" `
+                                --outputDir   "$env:ARTIFACT_DIR/windows"
+                            if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+                        '''
+                        // Optional Authenticode signing when a cert is configured.
+                        withCredentials([
+                            string(credentialsId: 'signing-cert-base64', variable: 'SIGNING_CERT_BASE64'),
+                            string(credentialsId: 'signing-cert-password', variable: 'SIGNING_CERT_PASSWORD')
+                        ]) {
+                            powershell '''
+                                if (-not $env:SIGNING_CERT_BASE64) { return }
+                                $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+                                [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT_BASE64))
+                                $signtool = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin" -Recurse -Filter signtool.exe |
+                                    Where-Object FullName -like "*x64*" | Sort-Object FullName -Desc | Select-Object -First 1 -Expand FullName
+                                Get-ChildItem "$env:ARTIFACT_DIR/windows" -Filter *Setup.exe | ForEach-Object {
+                                    & $signtool sign /fd SHA256 /f $pfx /p $env:SIGNING_CERT_PASSWORD `
+                                        /t http://timestamp.digicert.com $_.FullName
+                                }
+                                Remove-Item $pfx -Force
+                            '''
+                        }
+                        stash name: 'windows-installer', includes: "${ARTIFACT_DIR}/windows/**"
+                        archiveArtifacts artifacts: "${ARTIFACT_DIR}/windows/*", fingerprint: true
+                    }
+                }
+            }
+        }
+
+        stage('Release') {
+            when { expression { env.BUILD_KIND == 'release' } }
+            steps {
+                script {
+                    if (env.PLATFORMS in ['both', 'linux'])   { unstash 'linux-deb' }
+                    if (env.PLATFORMS in ['both', 'windows'])  { unstash 'windows-installer' }
+                }
+                // Create-or-get the release, then upload every artefact. Velopack's GithubSource
+                // reads RELEASES from the latest release, so Setup.exe + *-full.nupkg + RELEASES
+                // must all be attached or in-app updates never find anything.
+                sh '''
+                    set -eu
+                    TAG="v$PACKAGE_VERSION"
+                    API="https://api.github.com/repos/$GITHUB_REPO"
+                    AUTH="Authorization: token $GITHUB_TOKEN"
+
+                    NOTES=$( [ -f RELEASE-NOTES.md ] && cat RELEASE-NOTES.md || echo "Release $TAG" )
+
+                    REL=$(curl -sf -H "$AUTH" "$API/releases/tags/$TAG" || true)
+                    ID=$(echo "$REL" | grep -oE '"id":[[:space:]]*[0-9]+' | head -1 | grep -oE '[0-9]+' || true)
+                    if [ -z "$ID" ]; then
+                        REL=$(curl -sf -X POST -H "$AUTH" "$API/releases" \
+                            -d "$(printf '{"tag_name":"%s","name":"%s","body":%s}' "$TAG" "$TAG" "$(printf '%s' "$NOTES" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')")")
+                        ID=$(echo "$REL" | grep -oE '"id":[[:space:]]*[0-9]+' | head -1 | grep -oE '[0-9]+')
+                    fi
+                    [ -n "$ID" ] || { echo "Could not create/find release $TAG"; exit 1; }
+
+                    UP="https://uploads.github.com/repos/$GITHUB_REPO/releases/$ID/assets"
+                    find "$ARTIFACT_DIR/linux" "$ARTIFACT_DIR/windows" -type f 2>/dev/null | while read -r f; do
+                        name=$(basename "$f")
+                        # Delete a same-named asset first so re-runs are idempotent.
+                        existing=$(curl -sf -H "$AUTH" "$API/releases/$ID/assets" | grep -oE "\\"id\\":[[:space:]]*[0-9]+,\\"name\\":\\"$name\\"" | grep -oE '[0-9]+' | head -1 || true)
+                        [ -n "$existing" ] && curl -sf -X DELETE -H "$AUTH" "$API/releases/assets/$existing" || true
+                        echo "Uploading $name"
+                        curl -sf -X POST -H "$AUTH" -H "Content-Type: application/octet-stream" \
+                            --data-binary @"$f" "$UP?name=$name" > /dev/null
+                    done
+                    echo "Released $TAG -> $GITHUB_REPO"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: "${ARTIFACT_DIR}/test-results/**/*.trx", allowEmptyArchive: true
+            sh 'rm -rf "${WORKSPACE:?}"/* "${WORKSPACE:?}"/.[!.]* 2>/dev/null || true'
+        }
+        success { echo "OK: ${env.BUILD_KIND} ${env.PACKAGE_VERSION}" }
+        failure { echo 'Pipeline failed - see the failed stage above.' }
+    }
+}

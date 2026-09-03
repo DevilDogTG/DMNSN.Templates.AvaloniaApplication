@@ -1,0 +1,209 @@
+// Publishes THIS repository's dotnet new template pack (DMNSN.Templates.AvaloniaApplication) to
+// nuget.org.
+//
+// This is not the pipeline a scaffolded application gets - that one lives at
+// template/cicd/jenkins/Jenkinsfile. A template pack is a zip of files, so `dotnet build` /
+// `dotnet test` are meaningless on it; the Smoke stage below tests the scaffolded OUTPUT instead.
+//
+// Declared by a release/develop job pair (see the DMNSN.IaC.Jenkins repo), same as dmnsn-lib:
+// release discovers only `vX.Y.Z` tags, develop only `feature/*` / `bugfix/*` branches.
+pipeline {
+    agent {
+        kubernetes {
+            defaultContainer 'dotnet'
+            yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  imagePullSecrets:
+    - name: harbor-pull-credentials
+  containers:
+    - name: dotnet
+      image: harbor.dmnsn.com/build-images/dotnet10-sdk:latest
+      command: ['cat']
+      tty: true
+      resources:
+        requests: { cpu: '500m', memory: '1Gi' }
+        limits:   { cpu: '2',    memory: '4Gi' }
+      env:
+        - { name: DOTNET_CLI_TELEMETRY_OPTOUT, value: '1' }
+        - { name: DOTNET_NOLOGO,               value: '1' }
+        - { name: NUGET_PACKAGES,              value: /home/jenkins/agent/.nuget/packages }
+      volumeMounts:
+        - { name: nuget-cache, mountPath: /home/jenkins/agent/.nuget/packages }
+  volumes:
+    - { name: nuget-cache, emptyDir: {} }
+'''
+        }
+    }
+
+    options {
+        timestamps()
+        ansiColor('xterm')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '10'))
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        PROJECT_PATH        = 'DMNSN.Templates.AvaloniaApplication.Template.csproj'
+        PACKAGE_ID          = 'DMNSN.Templates.AvaloniaApplication'
+        TEMPLATE_SHORT_NAME = 'dmnsn-avalonia'
+        ARTIFACT_DIR        = 'artifacts'
+
+        NUGET_FEED_URL = 'https://api.nuget.org/v3/index.json'
+        NUGET_API_KEY  = credentials('nuget-api-key')
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                script {
+                    def scmVars = checkout scm
+                    env.GIT_COMMIT = scmVars.GIT_COMMIT
+                }
+                sh 'git config --global --add safe.directory "$WORKSPACE"'
+            }
+        }
+
+        stage('Prepare') {
+            steps {
+                script {
+                    env.BASE_VERSION = sh(
+                        script: 'sed -n "s:.*<Version>\\(.*\\)</Version>.*:\\1:p" "$PROJECT_PATH" | head -1',
+                        returnStdout: true
+                    ).trim()
+                    if (!env.BASE_VERSION) { error "Could not read <Version> from ${env.PROJECT_PATH}." }
+
+                    if (env.TAG_NAME) {
+                        def m = env.TAG_NAME =~ /^v(\d+\.\d+\.\d+)$/
+                        if (!m) { error "Tag '${env.TAG_NAME}' does not match 'vX.Y.Z'." }
+                        if (m[0][1] != env.BASE_VERSION) {
+                            error "Tag '${env.TAG_NAME}' != <Version> '${env.BASE_VERSION}'. Bump the csproj and re-tag."
+                        }
+                        env.BUILD_KIND = 'release'
+                        env.PACKAGE_VERSION = m[0][1]
+                    } else if (env.BRANCH_NAME) {
+                        env.BUILD_KIND = 'develop'
+                        env.PACKAGE_VERSION = "${env.BASE_VERSION}-dev.${env.BUILD_NUMBER}"
+                    } else {
+                        error 'Neither TAG_NAME nor BRANCH_NAME is set.'
+                    }
+
+                    env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
+                    currentBuild.displayName =
+                        "#${env.BUILD_NUMBER} ${env.BUILD_KIND} ${env.PACKAGE_VERSION} ${env.GIT_SHORT_SHA}"
+                }
+            }
+        }
+
+        stage('Pack') {
+            steps {
+                // VerifyTemplateContent runs AfterTargets="Pack" and fails here if .template.config/,
+                // template/.gitignore, template/version.json or any .axaml is missing from the .nupkg.
+                sh '''
+                    set -eu
+                    dotnet pack "$PROJECT_PATH" --configuration Release \
+                        -p:Version="$PACKAGE_VERSION" --output "$ARTIFACT_DIR"
+                    ls -l "$ARTIFACT_DIR"
+                '''
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                sh '''
+                    set -eu
+                    NUPKG="$ARTIFACT_DIR/$PACKAGE_ID.$PACKAGE_VERSION.nupkg"
+                    test -f "$NUPKG"
+                    rm -rf "$ARTIFACT_DIR/verify" && mkdir -p "$ARTIFACT_DIR/verify"
+                    unzip -q "$NUPKG" -d "$ARTIFACT_DIR/verify"
+                    for f in \
+                        "content/template/.template.config/template.json" \
+                        "content/template/.template.config/ide.host.json" \
+                        "content/template/.gitignore" \
+                        "content/template/version.json"
+                    do
+                        test -f "$ARTIFACT_DIR/verify/$f" || { echo "MISSING: $f"; exit 1; }
+                    done
+                    find "$ARTIFACT_DIR/verify/content/template" -name '*.axaml' | grep -q . \
+                        || { echo "MISSING: any .axaml"; exit 1; }
+                    echo "Template pack structure verified."
+                '''
+            }
+        }
+
+        stage('Smoke') {
+            steps {
+                // Install the pack that is about to be published and scaffold from it for real.
+                // This is what makes the absence of a build/test stage above safe.
+                sh '''
+                    set -eu
+                    S="$WORKSPACE/.smoke"; rm -rf "$S"; mkdir -p "$S"
+                    dotnet new install "$ARTIFACT_DIR/$PACKAGE_ID.$PACKAGE_VERSION.nupkg"
+
+                    # 1. Default scaffold: build (warnaserror), test, and prove it publishes a binary.
+                    dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.App -o "$S/app"
+                    dotnet build "$S/app" -c Release -warnaserror
+                    dotnet test  "$S/app" -c Release --no-build
+                    dotnet publish "$S/app/src/Smoke.App" -c Release -r linux-x64 --self-contained true \
+                        -p:PublishSingleFile=true -o "$S/pub"
+                    test -x "$S/pub/Smoke.App"
+
+                    # 2. --platforms windows: no Linux packaging, still builds.
+                    dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.Win -o "$S/win" --platforms windows
+                    test ! -d "$S/win/packaging/linux"
+                    test -d "$S/win/packaging/windows"
+                    dotnet build "$S/win" -c Release -warnaserror
+
+                    # 3. --platforms both: both packaging trees present.
+                    dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.Both -o "$S/both" --platforms both
+                    test -d "$S/both/packaging/linux" && test -d "$S/both/packaging/windows"
+
+                    # 4. --skipCicd omits the pipeline.
+                    dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.NoCicd -o "$S/nocicd" --skipCicd
+                    test ! -d "$S/nocicd/cicd"
+
+                    # 5. No identity or agent-file leaks.
+                    if grep -rl "DMNSN.Templates.AvaloniaApplication" "$S/app" \
+                            --include='*.cs' --include='*.csproj' --include='*.axaml' --include='*.slnx' 2>/dev/null \
+                        | grep -q .; then
+                        echo "ERROR: scaffolded output still references DMNSN.Templates.AvaloniaApplication."; exit 1
+                    fi
+                    for leaked in CLAUDE.md GEMINI.md .codexrules .github docs/adr; do
+                        test ! -e "$S/app/$leaked" || { echo "ERROR: $leaked leaked."; exit 1; }
+                    done
+
+                    dotnet new uninstall "$PACKAGE_ID"
+                    echo "Smoke passed."
+                '''
+            }
+        }
+
+        stage('Publish') {
+            steps {
+                sh '''
+                    set -eu
+                    if [ "$BUILD_KIND" = "release" ]; then
+                        if dotnet package search "$PACKAGE_ID" --exact-match --source "$NUGET_FEED_URL" \
+                                --format json 2>/dev/null \
+                            | grep -q "\\"version\\"[[:space:]]*:[[:space:]]*\\"$PACKAGE_VERSION\\""; then
+                            echo "ERROR: $PACKAGE_ID $PACKAGE_VERSION already on $NUGET_FEED_URL."; exit 1
+                        fi
+                    fi
+                    dotnet nuget push "$ARTIFACT_DIR"/*.nupkg --source "$NUGET_FEED_URL" \
+                        --api-key "$NUGET_API_KEY" --skip-duplicate
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'artifacts/*.nupkg', allowEmptyArchive: true, fingerprint: true
+            sh 'rm -rf "${WORKSPACE:?}"/* "${WORKSPACE:?}"/.[!.]* 2>/dev/null || true'
+        }
+        success { echo "Published ${env.PACKAGE_ID} ${env.PACKAGE_VERSION} to ${env.NUGET_FEED_URL}" }
+        failure { echo 'The template-pack pipeline failed. Check the failed stage above.' }
+    }
+}

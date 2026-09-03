@@ -24,6 +24,7 @@
         { "choice": "windows", "description": "Windows installer (Velopack) only" },
         { "choice": "linux",   "description": "Linux .deb only (default until a Windows Jenkins agent exists)" }
       ],
+      "replaces": "PLATFORMS_DEFAULT",
       "displayName": "Target platforms for packaging",
       "description": "Which OS packaging is scaffolded and which Jenkins stages run. The Windows installer needs a Windows Jenkins agent labelled 'dotnet10-sdk-windows && velopack' - until that exists, keep 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1."
     },
@@ -34,14 +35,23 @@
       "displayName": "Skip CI/CD pipeline",
       "description": "Do not scaffold cicd/. Use for apps not built through Jenkins.",
       "shortName": "s"
+    },
+    "pkgid": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "lowerCase",
+      "replaces": "dmnsn.templates.avaloniaapplication",
+      "description": "Lowercased project name for the dpkg package id (packaging/linux/)."
     }
+  },
+  "forms": {
+    "lowerCase": { "identifier": "lowerCase" }
   },
   "sources": [
     {
       "modifiers": [
-        { "condition": "(platforms != 'linux')",  "exclude": [ "packaging/linux/**" ] },
-        { "condition": "(platforms != 'windows')", "exclude": [ "packaging/windows/**" ] },
-        { "condition": "(platforms == 'windows')", "exclude": [ "docs/apt-repo-setup.md" ] },
+        { "condition": "(platforms == 'windows')", "exclude": [ "packaging/linux/**", "docs/apt-repo-setup.md" ] },
+        { "condition": "(platforms == 'linux')",   "exclude": [ "packaging/windows/**" ] },
         { "condition": "(skipCicd)",               "exclude": [ "cicd/**" ] }
       ]
     }
