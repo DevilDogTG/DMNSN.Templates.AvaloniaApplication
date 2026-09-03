@@ -1,0 +1,100 @@
+# DMNSN.Templates.AvaloniaApplication
+
+A `dotnet new` template for a **cross-platform (Windows + Linux) Avalonia desktop application**.
+
+```bash
+dotnet new install DMNSN.Templates.AvaloniaApplication
+dotnet new dmnsn-avalonia -n Acme.Cockpit
+```
+
+The scaffolded app builds, tests and runs on Windows and Linux with no hand-editing beyond
+`version.json` and one update-feed URL in `appsettings.json`.
+
+## What it scaffolds
+
+```text
+Acme.Cockpit/
+├── .gitignore · .gitattributes · .editorconfig · nuget.config
+├── README.md
+├── version.json                        single source of truth for the version
+├── Directory.Build.props               version.json -> <Version>
+├── Directory.Packages.props            central package versions
+├── Acme.Cockpit.slnx
+├── src/
+│   ├── Acme.Cockpit/                    the Avalonia app (net10.0, CommunityToolkit.Mvvm, Serilog)
+│   └── Acme.Cockpit.Core/              domain + services (settings, Velopack update) + DMNSN.Core
+├── src/Acme.Cockpit.Core.Tests/       xUnit v2
+├── src/Acme.Cockpit.Tests/           xUnit v2
+├── packaging/
+│   ├── windows/build-installer.ps1     local Velopack build
+│   └── linux/build-deb.sh              .deb build
+└── cicd/jenkins/                       build -> test -> package (per platform) -> GitHub Release
+```
+
+## Parameters
+
+| Parameter | Default | Effect |
+|---|---|---|
+| `-n`, `--name` | `DMNSN.AvaloniaApp1` | Renames the folder, projects, namespaces and solution |
+| `--platforms` | `linux` | `both` \| `windows` \| `linux` — which OS packaging is scaffolded and which Jenkins stages run |
+| `-s`, `--skipCicd` | `false` | Omits `cicd/` entirely |
+
+```bash
+dotnet new dmnsn-avalonia -n Acme.Cockpit --platforms both
+```
+
+`--platforms` defaults to `linux` because the Windows installer (Velopack `vpk pack`) needs a
+**Windows Jenkins agent** — see `cicd/README.md` in the scaffolded output. Once that agent exists,
+scaffold with `--platforms both` (or edit `PLATFORMS` at the top of `cicd/jenkins/Jenkinsfile`).
+
+The flags are `--platforms` / `--skipCicd`, not `--skip-cicd`: `dotnet new` derives CLI option
+names verbatim from the symbol names in `template.json` and does not kebab-case them.
+
+## What the scaffolded app is
+
+- **Avalonia 12** on `net10.0` (cross-platform; `OutputType=WinExe` only suppresses the console
+  window on Windows). `app.manifest` is kept — it is Windows-only-consumed.
+- **CommunityToolkit.Mvvm** (`ObservableObject` / `[ObservableProperty]` / `[RelayCommand]`).
+  Swap for ReactiveUI if you prefer — the README in the scaffold notes where.
+- **`Microsoft.Extensions.DependencyInjection`** wired in `App.axaml.cs`; **Serilog** configured
+  from `appsettings.json`.
+- **Velopack** for install + in-app auto-update (`Setup.exe` on Windows, `.deb` on Linux).
+- **Central Package Management** — all versions in `Directory.Packages.props`, with `DMNSN.Core`
+  as the shared baseline dependency.
+- **`net10.0-windows` + a platform project** is a documented recipe in the scaffold's
+  `docs/windows-only.md`, not the default.
+
+## Repository layout
+
+This repo is the template *pack*, not an application:
+
+```text
+/
+├── DMNSN.Templates.AvaloniaApplication.Template.csproj   packages template/ - compiles nothing
+├── cicd/jenkins/Jenkinsfile                              publishes THIS pack to nuget.org
+├── docs/adr/                                             why it is built this way
+├── CLAUDE.md · GEMINI.md · .codexrules · .github/        agent instructions - repo root only
+└── template/                                             ← exactly what `dotnet new` emits
+    └── .template.config/
+```
+
+Agent-instruction files live at the repo root and the template body lives under `template/`, so
+they are excluded from scaffolded output **by layout** rather than by an exclusion list.
+
+### Working on the template
+
+```bash
+dotnet pack DMNSN.Templates.AvaloniaApplication.Template.csproj -c Release
+
+dotnet new install ./bin/Release/DMNSN.Templates.AvaloniaApplication.1.0.0.nupkg
+dotnet new dmnsn-avalonia -n Acme.Cockpit -o .scaffold-test/acme
+
+dotnet build .scaffold-test/acme -warnaserror
+dotnet test  .scaffold-test/acme
+
+dotnet new uninstall DMNSN.Templates.AvaloniaApplication
+```
+
+`dotnet pack` self-verifies: a `VerifyTemplateContent` target inspects the produced `.nupkg` and
+fails the build if `.template.config/`, `template/.gitignore`, `template/version.json`, or any
+`.axaml` is missing, or if local working state (`.vs`, `bin`, `obj`) leaked in.

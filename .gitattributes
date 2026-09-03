@@ -1,0 +1,7 @@
+# Repo-root attributes for the TEMPLATE PACK project.
+# The template body under template/ ships its own .gitattributes (scaffolded into every new app);
+# this file only guards the Linux packaging artefacts in the body from a CRLF checkout on Windows,
+# which would break dpkg-deb. Everything else is left to git's platform default, matching the
+# sibling dmnsn-lib pack.
+*.sh                        text eol=lf
+template/packaging/linux/*  text eol=lf

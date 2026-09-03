@@ -1,0 +1,131 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+	  Packaging project for the `dmnsn-avalonia` dotnet new template.
+	  This project compiles nothing. Its only job is to zip template/ into a NuGet package of
+	  PackageType=Template. The application that developers actually build lives in
+	  template/src/ and is never referenced from here.
+	-->
+
+	<PropertyGroup>
+		<PackageId>DMNSN.Templates.AvaloniaApplication</PackageId>
+		<PackageType>Template</PackageType>
+		<Version>1.0.0</Version>
+		<Title>DMNSN Avalonia Application Template</Title>
+		<Description>dotnet new template for a cross-platform (Windows + Linux) Avalonia desktop application: src/ (App + Core), tests/ (xUnit), packaging/ (Velopack + .deb) and cicd/ with a ready-to-edit Jenkins pipeline that builds an installer per platform and cuts a GitHub Release.</Description>
+		<Authors>DevilDogTG</Authors>
+		<Company>DevDogs</Company>
+		<Copyright>Copyright (c) 2026 DevDogs</Copyright>
+		<PackageTags>dotnet-new;templates;avalonia;desktop;cross-platform;velopack;dmnsn</PackageTags>
+		<PackageIcon>logo.png</PackageIcon>
+		<PackageReadmeFile>README.md</PackageReadmeFile>
+
+		<TargetFramework>net10.0</TargetFramework>
+
+		<!--
+		  The four properties below are load-bearing. Removing any one of them still produces a
+		  .nupkg that installs without error, but scaffolds a broken project — which is why the
+		  VerifyTemplateContent target at the bottom of this file exists.
+
+		  NoDefaultExcludes    NuGet drops dot-prefixed FILES from a package by default. Verified
+		                       empirically in the sibling dmnsn-lib pack: packing with
+		                       -p:NoDefaultExcludes=false makes template/.gitignore disappear while
+		                       .template.config/*.json survives (the exclusion matches the leaf
+		                       filename, so files inside a dot-prefixed directory are kept as long
+		                       as their own names do not start with a dot). Without this property
+		                       every scaffolded app ships with no .gitignore / .gitattributes /
+		                       .editorconfig.
+		  EnableDefaultItems   Otherwise this project globs and compiles template/src/**/*.cs,
+		                       building the template body as if it were its own source.
+		  IncludeBuildOutput   A template pack has no lib/ folder; NU5128 is the matching warning.
+		-->
+		<NoDefaultExcludes>true</NoDefaultExcludes>
+		<EnableDefaultItems>false</EnableDefaultItems>
+		<IncludeBuildOutput>false</IncludeBuildOutput>
+		<NoWarn>$(NoWarn);NU5128</NoWarn>
+
+		<IncludeContentInPack>true</IncludeContentInPack>
+		<ContentTargetFolders>content</ContentTargetFolders>
+		<SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<!--
+		  The whole template body, verbatim, minus local working state.
+
+		  The exclusions are not housekeeping - each one is something that WOULD otherwise be
+		  published inside the template and scaffolded into every new application:
+		    bin/obj      compiled output from a local test build of template/src
+		    .vs          Visual Studio writes this INSIDE template/ once it opens the .slnx that
+		                 lives there. Its files are also locked while devenv runs, so packing
+		                 fails outright with "being used by another process".
+		    .git         if anyone ever initialises a repo inside the body
+		    *.user       per-developer project settings
+		  NoDefaultExcludes=true above disables NuGet's own filtering, so nothing else screens
+		  these out - this glob is the only line of defence, backed by the assertion in
+		  VerifyTemplateContent below.
+		-->
+		<Content Include="template\**\*"
+		         Exclude="template\**\bin\**;template\**\obj\**;template\**\.vs\**;template\**\.git\**;template\**\*.user" />
+
+		<!-- Package-level icon and readme (root of the .nupkg, not part of the template body). -->
+		<None Include="logo.png" Pack="true" PackagePath="\" Visible="false" />
+		<None Include="README.md" Pack="true" PackagePath="\" Visible="false" />
+	</ItemGroup>
+
+	<!--
+	  Fails the build if the packed template is missing the files that make it a template.
+	  Deliberately an MSBuild target rather than a CI stage: a pipeline check is a convention
+	  someone can forget and only fires after a push, whereas this makes a broken pack impossible
+	  to produce anywhere - local or CI - because it is the project itself that fails.
+
+	  Paths are matched by glob rather than hardcoded, since ContentTargetFolders places the body
+	  at content/template/ and that prefix is an implementation detail of this file.
+	-->
+	<Target Name="VerifyTemplateContent" AfterTargets="Pack">
+		<PropertyGroup>
+			<_PackVerifyDir>$(IntermediateOutputPath)packverify\</_PackVerifyDir>
+			<_PackVerifyNupkg>$([System.IO.Path]::Combine('$(PackageOutputPath)', '$(PackageId).$(PackageVersion).nupkg'))</_PackVerifyNupkg>
+		</PropertyGroup>
+
+		<Error Condition="!Exists('$(_PackVerifyNupkg)')"
+		       Text="Expected package not found at $(_PackVerifyNupkg) - cannot verify template content." />
+
+		<RemoveDir Directories="$(_PackVerifyDir)" />
+		<Unzip SourceFiles="$(_PackVerifyNupkg)" DestinationFolder="$(_PackVerifyDir)" />
+
+		<ItemGroup>
+			<_PackedTemplateJson Include="$(_PackVerifyDir)**\.template.config\template.json" />
+			<_PackedIdeHost Include="$(_PackVerifyDir)**\.template.config\ide.host.json" />
+			<_PackedGitignore Include="$(_PackVerifyDir)**\template\.gitignore" />
+			<_PackedVersionJson Include="$(_PackVerifyDir)**\template\version.json" />
+			<_PackedAxaml Include="$(_PackVerifyDir)**\template\**\*.axaml" />
+
+			<!-- Local working state that must never reach a scaffolded application. -->
+			<_PackedJunk Include="$(_PackVerifyDir)**\.vs\**" />
+			<_PackedJunk Include="$(_PackVerifyDir)**\.git\**" />
+			<_PackedJunk Include="$(_PackVerifyDir)**\bin\**" />
+			<_PackedJunk Include="$(_PackVerifyDir)**\obj\**" />
+			<_PackedJunk Include="$(_PackVerifyDir)**\*.user" />
+		</ItemGroup>
+
+		<Error Condition="'@(_PackedTemplateJson)' == ''"
+		       Text="Template pack is missing .template.config/template.json - without it this package is not a template at all and 'dotnet new install' will report no templates. Check the Content include glob above." />
+		<Error Condition="'@(_PackedIdeHost)' == ''"
+		       Text="Template pack is missing .template.config/ide.host.json - the Visual Studio New Project dialog will fall back to a generic icon and parameter rendering." />
+		<Error Condition="'@(_PackedGitignore)' == ''"
+		       Text="Template pack is missing template/.gitignore - every scaffolded app would start with no gitignore. Most likely cause: NoDefaultExcludes is not true, which makes NuGet drop dot-prefixed files." />
+		<Error Condition="'@(_PackedVersionJson)' == ''"
+		       Text="Template pack is missing template/version.json - it is the single source of truth for the scaffolded app's version (read by Directory.Build.props and the Jenkins pipeline)." />
+		<Error Condition="'@(_PackedAxaml)' == ''"
+		       Text="Template pack contains no .axaml files - the Avalonia UI body did not get packed. Check the Content include glob above." />
+
+		<Error Condition="'@(_PackedJunk)' != ''"
+		       Text="Template pack contains local working state that would be scaffolded into every new application: @(_PackedJunk->'%(RecursiveDir)%(Filename)%(Extension)', ', '). Widen the Exclude on the Content glob above." />
+
+		<Message Importance="high" Text="Template pack verified: .template.config/, .gitignore, version.json and .axaml present, no local working state, in $(PackageId).$(PackageVersion).nupkg" />
+
+		<RemoveDir Directories="$(_PackVerifyDir)" />
+	</Target>
+
+</Project>
