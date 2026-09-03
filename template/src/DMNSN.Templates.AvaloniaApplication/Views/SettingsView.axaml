@@ -1,0 +1,21 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DMNSN.Templates.AvaloniaApplication.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="400"
+             x:Class="DMNSN.Templates.AvaloniaApplication.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+  <StackPanel Spacing="12" MaxWidth="360" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <TextBlock Text="Display name" FontWeight="SemiBold" />
+    <TextBox Text="{Binding DisplayName}" />
+
+    <TextBlock Text="Theme" FontWeight="SemiBold" />
+    <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}"
+              HorizontalAlignment="Stretch" />
+
+    <Button Content="Save" Command="{Binding SaveCommand}" HorizontalAlignment="Left" />
+  </StackPanel>
+
+</UserControl>

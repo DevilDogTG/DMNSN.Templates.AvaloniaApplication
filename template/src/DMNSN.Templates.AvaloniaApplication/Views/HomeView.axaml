@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DMNSN.Templates.AvaloniaApplication.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="400"
+             x:Class="DMNSN.Templates.AvaloniaApplication.Views.HomeView"
+             x:DataType="vm:HomeViewModel">
+
+  <StackPanel Spacing="12" VerticalAlignment="Center" HorizontalAlignment="Center">
+    <TextBlock Text="{Binding Greeting}" FontSize="18" HorizontalAlignment="Center" />
+    <TextBlock Text="Edit Views/HomeView.axaml and ViewModels/HomeViewModel.cs to get started."
+               Opacity="0.7" HorizontalAlignment="Center" />
+  </StackPanel>
+
+</UserControl>

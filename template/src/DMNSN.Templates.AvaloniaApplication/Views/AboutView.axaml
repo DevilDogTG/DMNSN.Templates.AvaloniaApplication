@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DMNSN.Templates.AvaloniaApplication.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="400"
+             x:Class="DMNSN.Templates.AvaloniaApplication.Views.AboutView"
+             x:DataType="vm:AboutViewModel">
+
+  <StackPanel Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center">
+    <TextBlock Text="DMNSN Avalonia Application" FontSize="18" FontWeight="SemiBold"
+               HorizontalAlignment="Center" />
+    <TextBlock Text="{Binding Version, StringFormat='Version {0}'}" HorizontalAlignment="Center" />
+    <TextBlock Text="{Binding UpdateStatus}" Opacity="0.7" HorizontalAlignment="Center" />
+  </StackPanel>
+
+</UserControl>

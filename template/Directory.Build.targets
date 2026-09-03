@@ -1,0 +1,54 @@
+<Project>
+
+  <!--
+    ==========================================================================================
+    TEMPORARY WORKAROUND - delete this file once NuGet selects source-generator analyzers
+    correctly on your SDK.
+    ==========================================================================================
+
+    Symptom without it: any source generator (CommunityToolkit.Mvvm's [ObservableProperty] /
+    [RelayCommand], [LoggerMessage], ...) emits every generated member 2-3 times, so the build
+    fails with CS0102 / CS0111 ("already contains a definition"), pointing at generated code that
+    looks correct on disk.
+
+    Cause: a NuGet package ships its analyzer once per Roslyn version
+    (analyzers/dotnet/roslyn4.0/, roslyn4.8/, ...). NuGet is meant to pass exactly one to csc.
+    When the SDK's Roslyn is NEWER than every folder the package ships, that selection fails open
+    and ALL of them are passed - each copy of the generator then emits the same source.
+
+    Fix: group the Roslyn-versioned analyzers by filename and keep only the highest version in each
+    group, which is what NuGet should have done. Grouping is per filename on purpose: a global
+    maximum would silently delete a single-folder analyzer from an unrelated package that ships an
+    older Roslyn baseline. Same workaround as the sibling dmnsn-lib template (its ADR 0002).
+  -->
+  <Target Name="_CollectRoslynVersionedAnalyzers">
+    <ItemGroup>
+      <_RoslynVersionedAnalyzer Include="@(Analyzer)"
+                                Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '[\\/]roslyn[0-9]+\.[0-9]+[\\/]'))">
+        <AnalyzerName>%(Filename)%(Extension)</AnalyzerName>
+        <RoslynVersion>$([System.Text.RegularExpressions.Regex]::Match('%(Identity)', '[\\/]roslyn([0-9]+\.[0-9]+)[\\/]').Groups[1].Value)</RoslynVersion>
+      </_RoslynVersionedAnalyzer>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveDuplicateRoslynAnalyzers"
+          BeforeTargets="CoreCompile"
+          DependsOnTargets="_CollectRoslynVersionedAnalyzers"
+          Outputs="%(_RoslynVersionedAnalyzer.AnalyzerName)">
+
+    <PropertyGroup>
+      <_MaxRoslynVersion />
+    </PropertyGroup>
+
+    <CreateProperty Value="%(_RoslynVersionedAnalyzer.RoslynVersion)"
+                    Condition="'$(_MaxRoslynVersion)' == '' Or $([MSBuild]::VersionGreaterThan('%(_RoslynVersionedAnalyzer.RoslynVersion)', '$(_MaxRoslynVersion)'))">
+      <Output TaskParameter="Value" PropertyName="_MaxRoslynVersion" />
+    </CreateProperty>
+
+    <ItemGroup>
+      <Analyzer Remove="@(_RoslynVersionedAnalyzer)"
+                Condition="$([MSBuild]::VersionLessThan('%(_RoslynVersionedAnalyzer.RoslynVersion)', '$(_MaxRoslynVersion)'))" />
+    </ItemGroup>
+  </Target>
+
+</Project>
