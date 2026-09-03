@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "DevilDogTG",
+  "classifications": [ "Desktop", "Avalonia", "Cross-platform", "GUI", "DMNSN" ],
+  "identity": "DMNSN.Templates.AvaloniaApplication.CSharp",
+  "groupIdentity": "DMNSN.Templates.AvaloniaApplication",
+  "name": "DMNSN Avalonia Application",
+  "description": "A cross-platform (Windows + Linux) Avalonia desktop application: src/ (App + Core), tests/ (xUnit v2), packaging/ (Velopack + .deb) and cicd/ with a ready-to-edit Jenkins pipeline that packages an installer per platform and cuts a GitHub Release. CommunityToolkit.Mvvm, Microsoft.Extensions DI, Serilog, Central Package Management, DMNSN.Core.",
+  "shortName": "dmnsn-avalonia",
+  "defaultName": "DMNSN.AvaloniaApp1",
+  "sourceName": "DMNSN.Templates.AvaloniaApplication",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "symbols": {
+    "platforms": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "linux",
+      "choices": [
+        { "choice": "both",    "description": "Windows installer (Velopack) + Linux .deb" },
+        { "choice": "windows", "description": "Windows installer (Velopack) only" },
+        { "choice": "linux",   "description": "Linux .deb only (default until a Windows Jenkins agent exists)" }
+      ],
+      "displayName": "Target platforms for packaging",
+      "description": "Which OS packaging is scaffolded and which Jenkins stages run. The Windows installer needs a Windows Jenkins agent labelled 'dotnet10-sdk-windows && velopack' - until that exists, keep 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1."
+    },
+    "skipCicd": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "displayName": "Skip CI/CD pipeline",
+      "description": "Do not scaffold cicd/. Use for apps not built through Jenkins.",
+      "shortName": "s"
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        { "condition": "(platforms != 'linux')",  "exclude": [ "packaging/linux/**" ] },
+        { "condition": "(platforms != 'windows')", "exclude": [ "packaging/windows/**" ] },
+        { "condition": "(platforms == 'windows')", "exclude": [ "docs/apt-repo-setup.md" ] },
+        { "condition": "(skipCicd)",               "exclude": [ "cicd/**" ] }
+      ]
+    }
+  ]
+}

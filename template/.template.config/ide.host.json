@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json.schemastore.org/vs-2017.3.host",
+  "icon": "icon.png",
+  "order": 100,
+  "symbolInfo": [
+    {
+      "id": "platforms",
+      "name": { "text": "Target platforms for packaging" },
+      "isVisible": "true"
+    },
+    {
+      "id": "skipCicd",
+      "name": { "text": "Skip CI/CD pipeline (cicd/jenkins/)" },
+      "isVisible": "true"
+    }
+  ]
+}

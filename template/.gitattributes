@@ -1,0 +1,8 @@
+* text=auto
+
+# Shell scripts and Linux packaging artefacts must keep LF endings even on a Windows
+# checkout - a CRLF build-deb.sh, control file or .desktop entry breaks dpkg-deb.
+*.sh                              text eol=lf
+packaging/linux/build-deb.sh      text eol=lf
+packaging/linux/control.template  text eol=lf
+packaging/linux/*.desktop         text eol=lf
