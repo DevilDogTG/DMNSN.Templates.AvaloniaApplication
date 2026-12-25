@@ -1,11 +1,12 @@
 // Build/test/package/release pipeline for this application. Shared by two Jenkins jobs
-// (cicd/jenkins/jobs/app_{release,develop}.groovy): a release job that discovers only tags
-// matching `vX.Y.Z`, and a develop job that discovers only `feature/*` / `bugfix/*` branches.
-// Which one triggered this build is inferred from env.TAG_NAME vs env.BRANCH_NAME.
+// (cicd/jenkins/jobs/app_{release,develop}.groovy): a release job that discovers only release
+// tags, and a develop job that discovers only `feature/*` / `bugfix/*` branches. Which one
+// triggered this build is inferred from env.TAG_NAME vs env.BRANCH_NAME.
 //
 // The version has exactly one source of truth: version.json. This pipeline never writes to the
-// repository - a develop build produces <version>-dev.<BUILD_NUMBER> artifacts; a vX.Y.Z tag
-// build creates a GitHub Release after asserting the tag equals version.json.
+// repository - a develop build produces <version>-dev.<BUILD_NUMBER> artifacts; a tag build
+// publishes a release after asserting the tag equals version.json. Where a release goes is
+// UPDATE_SOURCE below: a GitHub Release, or a folder that a web server serves.
 pipeline {
     agent {
         kubernetes {
@@ -51,16 +52,46 @@ spec:
         APP_PROJECT  = 'src/DMNSN.Templates.AvaloniaApplication/DMNSN.Templates.AvaloniaApplication.csproj'
         ARTIFACT_DIR = 'artifacts'
 
+        // The Windows package's identity. PACK_ID is the installer's id: the install folder's name
+        // and the prefix of every release file - do not change it once a version is in users'
+        // hands. EXE_NAME is the program file without extension and must equal <AssemblyName> in
+        // APP_PROJECT. Both are seeded from `dotnet new --packId` / `--exeName` (default: the
+        // project name).
+        PACK_ID  = 'PACK_ID_DEFAULT'
+        EXE_NAME = 'EXE_NAME_DEFAULT'
+
         // Which OS installers this repo produces: both | windows | linux. Seeded from
-        // `dotnet new --platforms`; edit here afterwards. The Windows stage additionally needs a
-        // Jenkins agent labelled `dotnet10-sdk-windows && velopack` - see cicd/README.md. Until one
-        // exists, keep this 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1.
+        // `dotnet new --platforms`; edit here afterwards. The Windows stage needs a Jenkins agent
+        // labelled `dotnet10-sdk-windows && velopack` - see cicd/README.md. Without one, keep this
+        // 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1.
         PLATFORMS = 'PLATFORMS_DEFAULT'
 
-        // GitHub repository the Release is created on (release builds only).
+        // Where a release is published, and so where the installed app finds its updates:
+        //   github - a GitHub Release on the tag. Tags: vX.Y.Z.
+        //   folder - Velopack's files copied into a folder on an NFS export that a web server
+        //            serves, one sub-folder per channel. Tags: vX.Y.Z (channel 'win') and
+        //            vX.Y.Z-dev.N (channel 'beta').
+        // Seeded from `dotnet new --updateSource`. To switch later, change it here AND the tag
+        // filter in jobs/app_release.groovy, then run the seed job again.
+        UPDATE_SOURCE = 'UPDATE_SOURCE_DEFAULT'
+
+        // UPDATE_SOURCE = 'github': the repository the Release is created on.
         // TODO: point this at the real repo, e.g. DevilDogTG/Acme.Cockpit.
-        GITHUB_REPO  = 'DevilDogTG/DMNSN.Templates.AvaloniaApplication'
-        GITHUB_TOKEN = credentials('github-pat')
+        GITHUB_REPO = 'DevilDogTG/DMNSN.Templates.AvaloniaApplication'
+
+        // UPDATE_SOURCE = 'folder': the files land in <NFS export>/<RELEASE_SUBDIR>/<channel>/.
+        // The NFS server and export path are in the pod of the 'Publish to folder' stage below
+        // (a pod is created before this block is read, so they cannot be set from here).
+        // RELEASE_KEEP is how many releases each channel keeps; older packages are deleted.
+        // VPK_VERSION is installed for the build when the image has no vpk - keep it equal to the
+        // Velopack package in Directory.Packages.props and to the Windows agent's vpk.
+        RELEASE_SUBDIR = 'releases'
+        RELEASE_KEEP   = '5'
+        VPK_VERSION    = '1.2.0'
+
+        // 'true' signs the program files and Setup.exe (Authenticode). Needs the Jenkins
+        // credentials signing-cert-base64 and signing-cert-password - see seed/README.md.
+        SIGN_WINDOWS = 'false'
     }
 
     stages {
@@ -86,13 +117,20 @@ spec:
                     if (!env.BASE_VERSION) { error 'Could not read <version> from version.json.' }
 
                     if (env.TAG_NAME) {
-                        def m = env.TAG_NAME =~ /^v(\d+\.\d+\.\d+)$/
-                        if (!m) { error "Tag '${env.TAG_NAME}' does not match 'vX.Y.Z'." }
-                        if (m[0][1] != env.BASE_VERSION) {
+                        def m = env.TAG_NAME =~ /^v(\d+\.\d+\.\d+)(-dev\.\d+)?$/
+                        if (!m) { error "Tag '${env.TAG_NAME}' does not match 'vX.Y.Z' or 'vX.Y.Z-dev.N'." }
+                        def tagVersion = m[0][1]
+                        def tagSuffix  = m[0][2] ?: ''
+                        // A Matcher cannot be saved with the build's state: drop it before the next step.
+                        m = null
+                        if (tagVersion != env.BASE_VERSION) {
                             error "Tag '${env.TAG_NAME}' != version.json '${env.BASE_VERSION}'. Bump version.json and re-tag."
                         }
+                        if (tagSuffix && env.UPDATE_SOURCE != 'folder') {
+                            error "Pre-release tag '${env.TAG_NAME}' is only published with UPDATE_SOURCE = 'folder' (channel 'beta')."
+                        }
                         env.BUILD_KIND = 'release'
-                        env.PACKAGE_VERSION = env.BASE_VERSION
+                        env.PACKAGE_VERSION = tagVersion + tagSuffix
                     } else if (env.BRANCH_NAME) {
                         env.BUILD_KIND = 'develop'
                         env.PACKAGE_VERSION = "${env.BASE_VERSION}-dev.${env.BUILD_NUMBER}"
@@ -100,10 +138,15 @@ spec:
                         error 'Neither TAG_NAME nor BRANCH_NAME is set - expected a Multibranch tag or branch source.'
                     }
 
+                    // The update channel follows the version: X.Y.Z is 'win' (Velopack's default
+                    // channel on Windows, the stable one), a pre-release X.Y.Z-dev.N is 'beta'.
+                    // An installed copy follows the channel it was packed for.
+                    env.CHANNEL = env.PACKAGE_VERSION.contains('-') ? 'beta' : 'win'
+
                     env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
                     currentBuild.displayName =
                         "#${env.BUILD_NUMBER} ${env.BUILD_KIND} ${env.PACKAGE_VERSION} ${env.GIT_SHORT_SHA}"
-                    echo "Build kind: ${env.BUILD_KIND}   Version: ${env.PACKAGE_VERSION}   Platforms: ${env.PLATFORMS}"
+                    echo "Build kind: ${env.BUILD_KIND}   Version: ${env.PACKAGE_VERSION}   Channel: ${env.CHANNEL}   Platforms: ${env.PLATFORMS}   Update source: ${env.UPDATE_SOURCE}"
                 }
             }
         }
@@ -147,70 +190,113 @@ spec:
 
                 stage('Windows installer (Velopack)') {
                     when { beforeAgent true; expression { env.PLATFORMS in ['both', 'windows'] } }
-                    // Requires a Windows Jenkins agent with .NET 10 SDK + the vpk global tool.
-                    // See cicd/README.md and the windows-jenkins-builder-node plan. Dormant until
-                    // such an agent exists (PLATFORMS defaults to 'linux').
+                    // A Windows Jenkins agent with the .NET 10 SDK and a pinned vpk on the machine
+                    // PATH - see cicd/README.md. Velopack builds a Windows installer only on Windows.
                     agent { label 'dotnet10-sdk-windows && velopack' }
+                    // The clock starts while the stage still waits for the agent, so an agent that is
+                    // switched off fails the build instead of leaving it queued for ever.
+                    options { timeout(time: 60, unit: 'MINUTES') }
                     steps {
                         bat 'git config --global --add safe.directory "%CD%"'
                         checkout scm
-                        powershell '''
-                            $ErrorActionPreference = "Stop"
-                            dotnet publish "$env:APP_PROJECT" --configuration Release `
-                                --runtime win-x64 --self-contained true `
-                                -p:PublishSingleFile=true -p:DebugType=embedded `
-                                -p:Version="$env:PACKAGE_VERSION" --output publish-win
-                            if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+                        script {
+                            def pack = {
+                                powershell '''
+                                    $ErrorActionPreference = "Stop"
 
-                            if (-not (Test-Path "publish-win/$env:APP_NAME.exe")) {
-                                throw "publish-win/$env:APP_NAME.exe missing - has <AssemblyName> changed?"
+                                    # A Windows agent keeps its workspace between builds. Start from empty
+                                    # output folders, or an earlier build's packages are stashed again.
+                                    foreach ($dir in "publish-win", "$env:ARTIFACT_DIR/windows") {
+                                        if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+                                    }
+
+                                    dotnet publish "$env:APP_PROJECT" --configuration Release `
+                                        --runtime win-x64 --self-contained true `
+                                        -p:PublishSingleFile=true -p:DebugType=embedded `
+                                        -p:Version="$env:PACKAGE_VERSION" --output publish-win
+                                    if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+
+                                    $mainExe = "$env:EXE_NAME.exe"
+                                    if (-not (Test-Path "publish-win/$mainExe")) {
+                                        throw "publish-win/$mainExe missing - EXE_NAME must equal <AssemblyName> in $env:APP_PROJECT"
+                                    }
+
+                                    # vpk belongs to the agent (label 'velopack'): one pinned copy on the machine
+                                    # PATH. The build account is not an administrator, so this stage never
+                                    # installs or updates it.
+                                    if (-not (Get-Command vpk -ErrorAction SilentlyContinue)) {
+                                        throw "vpk is not on PATH - the agent label 'velopack' promises a pinned vpk"
+                                    }
+
+                                    # Full packages only (--delta None): every update replaces the whole
+                                    # version, and no earlier release has to be on disk to pack this one.
+                                    $packArgs = @(
+                                        "--packId",      $env:PACK_ID,
+                                        "--packVersion", $env:PACKAGE_VERSION,
+                                        "--packDir",     "publish-win",
+                                        "--mainExe",     $mainExe,
+                                        "--icon",        "src/$env:APP_NAME/Assets/app-icon.ico",
+                                        "--channel",     $env:CHANNEL,
+                                        "--delta",       "None",
+                                        "--outputDir",   "$env:ARTIFACT_DIR/windows"
+                                    )
+
+                                    $pfx = $null
+                                    try {
+                                        if ($env:SIGNING_CERT_BASE64) {
+                                            # vpk signs the program files before it packs them and Setup.exe after.
+                                            # The certificate is on disk only while this step runs. Neither its
+                                            # path nor the password may hold a space or a double quote: Windows
+                                            # PowerShell passes them on without quoting.
+                                            $pfx = Join-Path ([IO.Path]::GetTempPath()) ("sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
+                                            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT_BASE64))
+                                            $packArgs += "--signParams"
+                                            $packArgs += "/fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $pfx /p $env:SIGNING_CERT_PASSWORD"
+                                        }
+
+                                        & vpk pack @packArgs
+                                        if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+                                    }
+                                    finally {
+                                        if ($pfx -and (Test-Path $pfx)) { Remove-Item $pfx -Force }
+                                    }
+                                '''
                             }
 
-                            dotnet tool update --global vpk 2>&1 | Out-Null
-                            vpk pack `
-                                --packId      $env:APP_NAME `
-                                --packVersion $env:PACKAGE_VERSION `
-                                --packDir     publish-win `
-                                --mainExe     "$env:APP_NAME.exe" `
-                                --icon        "src/$env:APP_NAME/Assets/app-icon.ico" `
-                                --outputDir   "$env:ARTIFACT_DIR/windows"
-                            if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
-                        '''
-                        // Optional Authenticode signing when a cert is configured.
-                        withCredentials([
-                            string(credentialsId: 'signing-cert-base64', variable: 'SIGNING_CERT_BASE64'),
-                            string(credentialsId: 'signing-cert-password', variable: 'SIGNING_CERT_PASSWORD')
-                        ]) {
-                            powershell '''
-                                if (-not $env:SIGNING_CERT_BASE64) { return }
-                                $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
-                                [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT_BASE64))
-                                $signtool = Get-ChildItem "C:/Program Files (x86)/Windows Kits/10/bin" -Recurse -Filter signtool.exe |
-                                    Where-Object FullName -like "*x64*" | Sort-Object FullName -Desc | Select-Object -First 1 -Expand FullName
-                                Get-ChildItem "$env:ARTIFACT_DIR/windows" -Filter *Setup.exe | ForEach-Object {
-                                    & $signtool sign /fd SHA256 /f $pfx /p $env:SIGNING_CERT_PASSWORD `
-                                        /t http://timestamp.digicert.com $_.FullName
-                                }
-                                Remove-Item $pfx -Force
-                            '''
+                            if (env.SIGN_WINDOWS == 'true') {
+                                withCredentials([
+                                    string(credentialsId: 'signing-cert-base64', variable: 'SIGNING_CERT_BASE64'),
+                                    string(credentialsId: 'signing-cert-password', variable: 'SIGNING_CERT_PASSWORD')
+                                ]) { pack() }
+                            } else {
+                                pack()
+                            }
                         }
                         stash name: 'windows-installer', includes: "${ARTIFACT_DIR}/windows/**"
                         archiveArtifacts artifacts: "${ARTIFACT_DIR}/windows/*", fingerprint: true
+                    }
+                    post {
+                        // Leave nothing of the build on the agent: it is somebody's workstation.
+                        cleanup { deleteDir() }
                     }
                 }
             }
         }
 
         stage('Release') {
-            when { expression { env.BUILD_KIND == 'release' } }
+            when { expression { env.BUILD_KIND == 'release' && env.UPDATE_SOURCE == 'github' } }
+            environment {
+                GITHUB_TOKEN = credentials('github-pat')
+            }
             steps {
                 script {
                     if (env.PLATFORMS in ['both', 'linux'])   { unstash 'linux-deb' }
                     if (env.PLATFORMS in ['both', 'windows'])  { unstash 'windows-installer' }
                 }
                 // Create-or-get the release, then upload every artefact. Velopack's GithubSource
-                // reads RELEASES from the latest release, so Setup.exe + *-full.nupkg + RELEASES
-                // must all be attached or in-app updates never find anything.
+                // reads the feed file (releases.win.json) from the latest release, so Setup.exe,
+                // the *-full.nupkg and the feed file must all be attached or in-app updates never
+                // find anything.
                 sh '''
                     set -eu
                     TAG="v$PACKAGE_VERSION"
@@ -239,6 +325,87 @@ spec:
                             --data-binary @"$f" "$UP?name=$name" > /dev/null
                     done
                     echo "Released $TAG -> $GITHUB_REPO"
+                '''
+            }
+        }
+
+        stage('Publish to folder') {
+            when { beforeAgent true; expression { env.BUILD_KIND == 'release' && env.UPDATE_SOURCE == 'folder' } }
+            // A pod of its own, because only this stage may write to the release files. Its NFS
+            // volume is the folder the web server serves (read-only there).
+            agent {
+                kubernetes {
+                    defaultContainer 'dotnet'
+                    yaml '''
+apiVersion: v1
+kind: Pod
+spec:
+  imagePullSecrets:
+    - name: harbor-pull-credentials
+  containers:
+    - name: dotnet
+      image: harbor.dmnsn.com/build-images/dotnet10-sdk:latest
+      command: ['cat']
+      tty: true
+      resources:
+        requests: { cpu: '250m', memory: '512Mi' }
+        limits:   { cpu: '1',    memory: '1Gi' }
+      env:
+        - { name: DOTNET_CLI_TELEMETRY_OPTOUT, value: '1' }
+        - { name: DOTNET_NOLOGO,               value: '1' }
+        # vpk needs ICU on Linux, or this switch. It handles file names and JSON only.
+        - { name: DOTNET_SYSTEM_GLOBALIZATION_INVARIANT, value: '1' }
+      volumeMounts:
+        - { name: release-files, mountPath: /mnt/release-files }
+  volumes:
+    - name: release-files
+      nfs:
+        # TODO: the NFS server and the export that holds the release files. The export must be
+        # writable for the user this container runs as.
+        server: nfs.example.internal
+        path: /export/release-files
+'''
+                }
+            }
+            // A pod whose volume cannot be mounted never starts: fail instead of waiting for ever.
+            options { timeout(time: 20, unit: 'MINUTES') }
+            steps {
+                script {
+                    if (env.PLATFORMS in ['both', 'linux'])   { unstash 'linux-deb' }
+                    if (env.PLATFORMS in ['both', 'windows'])  { unstash 'windows-installer' }
+                }
+                sh '''
+                    set -eu
+                    FEED_ROOT="/mnt/release-files/$RELEASE_SUBDIR"
+
+                    if [ -d "$ARTIFACT_DIR/windows" ]; then
+                        if ! command -v vpk > /dev/null 2>&1; then
+                            # The build image has no vpk: install the pinned version for this build only.
+                            dotnet tool install vpk --version "$VPK_VERSION" --tool-path "$WORKSPACE/.vpk"
+                            PATH="$WORKSPACE/.vpk:$PATH"
+                        fi
+
+                        # Copies the packed files into the channel's folder, merges this release into
+                        # the feed file there (releases.<channel>.json) and deletes the packages of
+                        # releases beyond the newest RELEASE_KEEP.
+                        mkdir -p "$FEED_ROOT/$CHANNEL"
+                        vpk upload local \
+                            --outputDir "$ARTIFACT_DIR/windows" \
+                            --channel "$CHANNEL" \
+                            --path "$FEED_ROOT/$CHANNEL" \
+                            --keepMaxReleases "$RELEASE_KEEP"
+                        ls -l "$FEED_ROOT/$CHANNEL"
+                    fi
+
+                    if [ -d "$ARTIFACT_DIR/linux" ]; then
+                        # The .deb is not part of Velopack's feed: it is copied beside the channels
+                        # and is never deleted by --keepMaxReleases.
+                        mkdir -p "$FEED_ROOT/linux"
+                        cp "$ARTIFACT_DIR"/linux/*.deb "$FEED_ROOT/linux/"
+                        ls -l "$FEED_ROOT/linux"
+                    fi
+
+                    echo "Published $PACKAGE_VERSION to $RELEASE_SUBDIR/$CHANNEL"
                 '''
             }
         }

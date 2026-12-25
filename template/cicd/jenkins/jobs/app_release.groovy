@@ -4,9 +4,10 @@
 // this file, and the filename rules (lowercase + underscores only - Job DSL derives a Groovy class
 // name from the filename, so no dots or hyphens).
 //
-// Tag discovery only - builds every pushed tag matching `^v\d+\.\d+\.\d+$`. Runs this repo's
+// Tag discovery only - builds every pushed tag the filter below matches. Runs this repo's
 // cicd/jenkins/Jenkinsfile, which reads env.TAG_NAME, asserts the tag equals version.json, then
-// packages the installer(s) and creates a GitHub Release.
+// packages the installer(s) and publishes the release: a GitHub Release, or a folder that a web
+// server serves (UPDATE_SOURCE in the Jenkinsfile).
 
 // TODO: confirm the folder - must match app_develop.groovy exactly.
 folder('DMNSN')                                              { displayName('DMNSN') }
@@ -34,8 +35,13 @@ multibranchPipelineJob('DMNSN/Apps/DMNSN.Templates.AvaloniaApplication/release')
 
                     traits {
                         gitHubTagDiscovery()
+                        // Seeded from `dotnet new --updateSource`, and it has to agree with
+                        // UPDATE_SOURCE in the Jenkinsfile. GitHub Releases: stable tags only,
+                        //   ^v[0-9]+[.][0-9]+[.][0-9]+$
+                        // A folder also takes pre-release tags, which go to the channel 'beta':
+                        //   ^v[0-9]+[.][0-9]+[.][0-9]+(-dev[.][0-9]+)?$
                         headRegexFilter {
-                            regex('^v[0-9]+\\.[0-9]+\\.[0-9]+$')
+                            regex('RELEASE_TAG_REGEX_DEFAULT')
                         }
                     }
                 }
