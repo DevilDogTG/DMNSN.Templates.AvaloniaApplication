@@ -8,8 +8,14 @@
   <PropertyGroup>
     <_VersionJson>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)version.json'))</_VersionJson>
     <Version>$([System.Text.RegularExpressions.Regex]::Match($(_VersionJson), '"version"\s*:\s*"([^"]+)"').Groups[1].Value)</Version>
-    <AssemblyVersion>$(Version)</AssemblyVersion>
-    <FileVersion>$(Version)</FileVersion>
+    <!--
+      The pipeline builds pre-release versions with -p:Version=X.Y.Z-dev.N, which replaces the
+      value above. AssemblyVersion and FileVersion take numbers only (CS7034 otherwise), so they
+      get the version without its pre-release part; InformationalVersion keeps all of it.
+    -->
+    <_VersionNumbers>$([System.Text.RegularExpressions.Regex]::Match($(Version), '^\d+(\.\d+){0,3}').Value)</_VersionNumbers>
+    <AssemblyVersion>$(_VersionNumbers)</AssemblyVersion>
+    <FileVersion>$(_VersionNumbers)</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
   </PropertyGroup>
 </Project>
