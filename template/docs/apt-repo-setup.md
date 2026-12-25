@@ -1,6 +1,7 @@
 # Optional: a self-hosted apt repository
 
-The Jenkins pipeline attaches the `.deb` to each GitHub Release. That is enough for a manual
+The Jenkins pipeline attaches the `.deb` to each GitHub Release (or, with the folder update
+source, copies it into the `linux/` folder beside the channels). That is enough for a manual
 `sudo apt install ./DMNSN.Templates.AvaloniaApplication_X.Y.Z_amd64.deb`. If you also want
 `apt update && apt upgrade` to pick up new releases, publish a signed apt repository.
 

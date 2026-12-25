@@ -40,7 +40,7 @@ console window on Windows.
 ├── docs/
 │   ├── windows-only.md                 how to target net10.0-windows + add a platform project
 │   └── apt-repo-setup.md               optional self-hosted apt repository
-└── cicd/jenkins/                       build -> test -> package (per platform) -> GitHub Release
+└── cicd/jenkins/                       build -> test -> package (per platform) -> release
 ```
 
 ## Configuration & logging
@@ -52,15 +52,31 @@ console window on Windows.
 
 ## Auto-update
 
-`Core/UpdateService` uses Velopack against **GitHub Releases**. Set the repo in
-`appsettings.json`:
+`Core/UpdateService` uses Velopack and reads the `Update` section of `appsettings.json`. Fill in
+one source; with both empty the updater is off.
 
 ```json
-"Update": { "GitHubRepoUrl": "https://github.com/<owner>/<repo>" }
+"Update": {
+  "FeedUrl": "https://example.com/releases/{channel}",
+  "Channel": "",
+  "GitHubRepoUrl": ""
+}
 ```
 
-Leave it empty and the updater is a no-op. Linux updates are delivered via the `.deb` / apt, not
-Velopack.
+| Setting | Meaning |
+|---|---|
+| `FeedUrl` | A plain HTTPS folder that holds Velopack's feed file (`releases.<channel>.json`) and packages. `{channel}` is replaced with the channel being checked, for a host that serves one folder per channel. Wins over `GitHubRepoUrl`. |
+| `GitHubRepoUrl` | `https://github.com/<owner>/<repo>`: the app updates from the repository's GitHub Releases. Read without a token, so the repository has to be public. |
+| `Channel` | Empty: follow the channel this copy was packed for (`win` for a stable version, `beta` for a pre-release). A value switches the installed copy to that channel on its next update, even when the newest version there is lower. |
+
+The About page has the two buttons: **Check for updates** and, once a version is found,
+**Install and restart**. Nothing contacts the update source before the first click. A check that
+fails (offline, feed down, wrong URL) is logged and the app keeps running. Call
+`IUpdateService.CheckForUpdatesAsync()` from your own code to check at another moment, e.g. at
+startup.
+
+A copy that was not installed by Velopack (`dotnet run`, a debugger) skips the check. Linux updates
+are delivered via the `.deb` / apt, not Velopack.
 
 ## Releasing
 
@@ -69,12 +85,17 @@ The version lives only in `version.json`. Bump it by hand per [SemVer](https://s
 | Trigger | Result |
 |---|---|
 | Push to `feature/*` or `bugfix/*` | Jenkins builds + archives `<version>-dev.<BUILD_NUMBER>` artifacts |
-| Push of tag `vX.Y.Z` | Jenkins packages the installer(s) and creates a GitHub Release; the tag **must** equal `version.json` |
+| Push of tag `vX.Y.Z` | Jenkins packages the installer(s) and publishes the release on the channel `win`; the tag **must** equal `version.json` |
+| Push of tag `vX.Y.Z-dev.N` | Folder update source only: the same, on the channel `beta`; `X.Y.Z` **must** equal `version.json` |
 
-The Windows installer stage needs a Windows Jenkins agent labelled
-`dotnet10-sdk-windows && velopack`. Until one exists, scaffold with `--platforms linux` (the
-default) and build `Setup.exe` locally with `packaging/windows/build-installer.ps1`. See
-`cicd/README.md`.
+Where a release is published is `UPDATE_SOURCE` at the top of `cicd/jenkins/Jenkinsfile`: a GitHub
+Release, or a folder that a web server serves. The Windows installer stage needs a Windows Jenkins
+agent labelled `dotnet10-sdk-windows && velopack`. Without one, keep `PLATFORMS = 'linux'` and
+build `Setup.exe` locally with `packaging/windows/build-installer.ps1`. See `cicd/README.md`.
+
+The installer's id and the program file's name are set apart from the project name: `PACK_ID` and
+`EXE_NAME` in the Jenkinsfile, `<AssemblyName>` in the app project. Do not change the installer id
+once a version is in users' hands: Velopack treats another id as another application.
 
 ## Swaps
 

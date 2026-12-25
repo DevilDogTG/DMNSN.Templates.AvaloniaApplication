@@ -27,9 +27,13 @@ Nothing under `cicd/` runs until you do this once, per repo. After that, editing
 
 | ID | Type | Used for |
 |---|---|---|
-| `github-pat` | Username/password (a PAT) | branch/tag discovery, HTTPS checkout, and creating the GitHub Release |
+| `github-pat` | Username/password (a PAT) | branch/tag discovery and HTTPS checkout; with `UPDATE_SOURCE = 'github'` also creating the GitHub Release |
 | `harbor-pull-credentials` | dockerconfigjson (namespace secret, not a Jenkins credential) | pulling the `dotnet10-sdk` build image |
-| `signing-cert-base64` / `signing-cert-password` | Secret text (optional) | Authenticode-signing the Windows `Setup.exe` |
+| `signing-cert-base64` / `signing-cert-password` | Secret text (only with `SIGN_WINDOWS = 'true'`) | Authenticode-signing the Windows program files and `Setup.exe`: the `.pfx` as base64, and its password |
+
+With `UPDATE_SOURCE = 'folder'` the pipeline needs no credential to publish: the `Publish to folder`
+stage writes to an NFS export named in its own pod. Fill in the two `TODO` lines there (server and
+export path) before the first release tag - see `../../README.md`.
 
 ## Filename rule
 
