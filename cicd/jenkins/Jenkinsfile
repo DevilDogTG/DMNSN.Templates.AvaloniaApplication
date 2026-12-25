@@ -144,8 +144,12 @@ spec:
 
                     # 1. Default scaffold: build (warnaserror), test, and prove it publishes a binary.
                     dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.App -o "$S/app"
+                    grep -qF "UPDATE_SOURCE = 'github'" "$S/app/cicd/jenkins/Jenkinsfile"
+                    grep -qF "PACK_ID  = 'Smoke.App'"   "$S/app/cicd/jenkins/Jenkinsfile"
                     dotnet build "$S/app" -c Release -warnaserror
                     dotnet test  "$S/app" -c Release --no-build
+                    # A develop or beta build of the scaffolded pipeline passes a pre-release version.
+                    dotnet build "$S/app" -c Release -warnaserror -p:Version=1.0.0-dev.1
                     dotnet publish "$S/app/src/Smoke.App" -c Release -r linux-x64 --self-contained true \
                         -p:PublishSingleFile=true -o "$S/pub"
                     test -x "$S/pub/Smoke.App"
@@ -164,7 +168,24 @@ spec:
                     dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.NoCicd -o "$S/nocicd" --skipCicd
                     test ! -d "$S/nocicd/cicd"
 
-                    # 5. No identity or agent-file leaks.
+                    # 5. Folder update source, with an installer id and a program file name of their own.
+                    dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.Folder -o "$S/folder" --platforms windows \
+                        --updateSource folder --packId Smoke.Pack --exeName SmokeExe
+                    grep -qF "UPDATE_SOURCE = 'folder'" "$S/folder/cicd/jenkins/Jenkinsfile"
+                    grep -qF "PACK_ID  = 'Smoke.Pack'"  "$S/folder/cicd/jenkins/Jenkinsfile"
+                    grep -qF "EXE_NAME = 'SmokeExe'"    "$S/folder/cicd/jenkins/Jenkinsfile"
+                    grep -qF "regex('^v[0-9]+[.][0-9]+[.][0-9]+(-dev[.][0-9]+)?" \
+                        "$S/folder/cicd/jenkins/jobs/app_release.groovy"
+                    dotnet build "$S/folder" -c Release -warnaserror
+                    test -f "$S/folder/src/Smoke.Folder/bin/Release/net10.0/SmokeExe.dll"
+
+                    # 6. No seed token of the template is left in any scaffold.
+                    if grep -rnE "(PLATFORMS|UPDATE_SOURCE|PACK_ID|EXE_NAME|RELEASE_TAG_REGEX)_DEFAULT" "$S" \
+                            --exclude-dir=bin --exclude-dir=obj; then
+                        echo "ERROR: a seed token was not replaced."; exit 1
+                    fi
+
+                    # 7. No identity or agent-file leaks.
                     if grep -rl "DMNSN.Templates.AvaloniaApplication" "$S/app" \
                             --include='*.cs' --include='*.csproj' --include='*.axaml' --include='*.slnx' 2>/dev/null \
                         | grep -q .; then
