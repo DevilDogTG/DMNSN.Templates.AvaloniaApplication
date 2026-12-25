@@ -118,7 +118,11 @@ public sealed class UpdateService : IUpdateService
             }
             else if (_repoUrl is not null)
             {
-                source = new GithubSource(_repoUrl, null, false);
+                // No token, stable releases only: the repository has to be public.
+                source = new GithubSource(
+                    _repoUrl,
+                    null,
+                    false);
             }
             else
             {

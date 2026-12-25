@@ -11,6 +11,9 @@ using Serilog;
 
 namespace DMNSN.Templates.AvaloniaApplication;
 
+/// <summary>
+/// The Avalonia application: builds the service container and opens the main window.
+/// </summary>
 public partial class App : Application
 {
     private ServiceProvider? _services;

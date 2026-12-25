@@ -46,7 +46,10 @@ internal sealed class ChannelFeedSource : IUpdateSource
         var effective = string.IsNullOrWhiteSpace(channel) ? DefaultChannel : channel.Trim();
 
         return feedUrl
-            .Replace(UpdateSettings.ChannelPlaceholder, effective, StringComparison.OrdinalIgnoreCase)
+            .Replace(
+                UpdateSettings.ChannelPlaceholder,
+                effective,
+                StringComparison.OrdinalIgnoreCase)
             .TrimEnd('/');
     }
 
