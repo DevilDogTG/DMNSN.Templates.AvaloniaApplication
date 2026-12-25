@@ -1,3 +1,4 @@
+using DMNSN.Templates.AvaloniaApplication.Core.Models;
 using DMNSN.Templates.AvaloniaApplication.Core.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,17 +14,19 @@ public static class CoreServiceCollectionExtensions
     /// <see cref="IGreetingService"/>.
     /// </summary>
     /// <param name="services">The service collection.</param>
-    /// <param name="gitHubRepoUrl">
-    /// Repository URL for <see cref="UpdateService"/> (from <c>Update:GitHubRepoUrl</c> in
-    /// <c>appsettings.json</c>). Null or empty disables in-app updates.
+    /// <param name="updateSettings">
+    /// The update source and channel for <see cref="UpdateService"/> (the <c>Update</c> section of
+    /// <c>appsettings.json</c>). With no source set, in-app updates are off.
     /// </param>
     /// <returns>The same collection, for chaining.</returns>
-    public static IServiceCollection AddCoreServices(this IServiceCollection services, string? gitHubRepoUrl)
+    public static IServiceCollection AddCoreServices(
+        this IServiceCollection services,
+        UpdateSettings updateSettings)
     {
         services.AddSingleton<ISettingsService, SettingsService>();
 
         services.AddSingleton<IUpdateService>(sp =>
-            new UpdateService(sp.GetRequiredService<ILogger<UpdateService>>(), gitHubRepoUrl));
+            new UpdateService(sp.GetRequiredService<ILogger<UpdateService>>(), updateSettings));
 
         // TryAdd so a host - or a platform-specific project via its own AddXxxServices() - can
         // override the sample implementation with a plain AddSingleton.
