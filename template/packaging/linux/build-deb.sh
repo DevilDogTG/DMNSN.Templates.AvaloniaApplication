@@ -32,11 +32,15 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # `pkgid` derived symbol lowercases the project name, so this line is rewritten at scaffold time.
 PKG_NAME="dmnsn.templates.avaloniaapplication"
 
-# The published ELF binary's name follows the .csproj AssemblyName, which defaults to the project
-# name. `sourceName` replacement rewrites this token to the scaffolded project name.
-APP_ASSEMBLY="DMNSN.Templates.AvaloniaApplication"
+# The project name: the folder under src/ and the name of the .deb. Rewritten to the scaffolded
+# project name.
+APP_NAME="DMNSN.Templates.AvaloniaApplication"
 
-DEB_NAME="${APP_ASSEMBLY}_${VERSION}_amd64.deb"
+# The published ELF binary's name: <AssemblyName> in src/$APP_NAME/$APP_NAME.csproj. Seeded from
+# the template's exeName parameter (default: the project name); keep the two equal.
+APP_BINARY="EXE_NAME_DEFAULT"
+
+DEB_NAME="${APP_NAME}_${VERSION}_amd64.deb"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
@@ -50,10 +54,10 @@ install -d "$STAGE/usr/share/icons/hicolor/256x256/apps"
 # 2. Copy publish output into /opt/<pkg> (preserve modes)
 cp -a "$PUBLISH_DIR"/. "$STAGE/opt/$PKG_NAME/"
 
-APP_BIN="$STAGE/opt/$PKG_NAME/$APP_ASSEMBLY"
+APP_BIN="$STAGE/opt/$PKG_NAME/$APP_BINARY"
 if [[ ! -f "$APP_BIN" ]]; then
   echo "ERROR: expected published binary not found at $APP_BIN" >&2
-  echo "       Has <AssemblyName> changed in src/$APP_ASSEMBLY/$APP_ASSEMBLY.csproj?" >&2
+  echo "       APP_BINARY must equal <AssemblyName> in src/$APP_NAME/$APP_NAME.csproj." >&2
   exit 70
 fi
 chmod 0755 "$APP_BIN"
@@ -61,7 +65,7 @@ chmod 0755 "$APP_BIN"
 # 3. /usr/bin launcher (not a symlink: keeps argv[0] sane and lets us set cwd if needed)
 cat > "$STAGE/usr/bin/$PKG_NAME" <<LAUNCHER
 #!/bin/sh
-exec /opt/$PKG_NAME/$APP_ASSEMBLY "\$@"
+exec /opt/$PKG_NAME/$APP_BINARY "\$@"
 LAUNCHER
 chmod 0755 "$STAGE/usr/bin/$PKG_NAME"
 
@@ -69,7 +73,7 @@ chmod 0755 "$STAGE/usr/bin/$PKG_NAME"
 sed "s/\${PKG_NAME}/$PKG_NAME/g" "$SCRIPT_DIR/app.desktop" \
   > "$STAGE/usr/share/applications/$PKG_NAME.desktop"
 chmod 0644 "$STAGE/usr/share/applications/$PKG_NAME.desktop"
-install -m 0644 "$REPO_ROOT/src/$APP_ASSEMBLY/Assets/app-icon.png" \
+install -m 0644 "$REPO_ROOT/src/$APP_NAME/Assets/app-icon.png" \
   "$STAGE/usr/share/icons/hicolor/256x256/apps/$PKG_NAME.png"
 
 # 5. DEBIAN/control with version + package name stamped in

@@ -7,4 +7,4 @@ Exec=/usr/bin/${PKG_NAME} %U
 Icon=${PKG_NAME}
 Terminal=false
 Categories=Utility;
-StartupWMClass=DMNSN.Templates.AvaloniaApplication
+StartupWMClass=EXE_NAME_DEFAULT

@@ -5,7 +5,7 @@
   "identity": "DMNSN.Templates.AvaloniaApplication.CSharp",
   "groupIdentity": "DMNSN.Templates.AvaloniaApplication",
   "name": "DMNSN Avalonia Application",
-  "description": "A cross-platform (Windows + Linux) Avalonia desktop application: src/ (App + Core), tests/ (xUnit v2), packaging/ (Velopack + .deb) and cicd/ with a ready-to-edit Jenkins pipeline that packages an installer per platform and cuts a GitHub Release. CommunityToolkit.Mvvm, Microsoft.Extensions DI, Serilog, Central Package Management, DMNSN.Core.",
+  "description": "A cross-platform (Windows + Linux) Avalonia desktop application: src/ (App + Core), tests/ (xUnit v2), packaging/ (Velopack + .deb) and cicd/ with a ready-to-edit Jenkins pipeline that packages an installer per platform and publishes it as a GitHub Release or to a plain HTTPS folder. CommunityToolkit.Mvvm, Microsoft.Extensions DI, Serilog, Central Package Management, DMNSN.Core.",
   "shortName": "dmnsn-avalonia",
   "defaultName": "DMNSN.AvaloniaApp1",
   "sourceName": "DMNSN.Templates.AvaloniaApplication",
@@ -22,11 +22,37 @@
       "choices": [
         { "choice": "both",    "description": "Windows installer (Velopack) + Linux .deb" },
         { "choice": "windows", "description": "Windows installer (Velopack) only" },
-        { "choice": "linux",   "description": "Linux .deb only (default until a Windows Jenkins agent exists)" }
+        { "choice": "linux",   "description": "Linux .deb only (the default)" }
       ],
       "replaces": "PLATFORMS_DEFAULT",
       "displayName": "Target platforms for packaging",
-      "description": "Which OS packaging is scaffolded and which Jenkins stages run. The Windows installer needs a Windows Jenkins agent labelled 'dotnet10-sdk-windows && velopack' - until that exists, keep 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1."
+      "description": "Which OS packaging is scaffolded and which Jenkins stages run. The Windows installer needs a Windows Jenkins agent labelled 'dotnet10-sdk-windows && velopack'; without one, keep 'linux' and build Setup.exe locally via packaging/windows/build-installer.ps1."
+    },
+    "updateSource": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "github",
+      "choices": [
+        { "choice": "github", "description": "GitHub Releases: Jenkins creates the release on a vX.Y.Z tag and the app updates from it (the repository has to be public)" },
+        { "choice": "folder", "description": "A plain HTTPS folder: Jenkins copies the installer and update files to an NFS export that a web server serves, one sub-folder per channel (vX.Y.Z -> win, vX.Y.Z-dev.N -> beta)" }
+      ],
+      "replaces": "UPDATE_SOURCE_DEFAULT",
+      "displayName": "Where releases are published",
+      "description": "Where the Jenkins pipeline publishes a release and where the installed app looks for updates. The app code is the same for both: fill in Update:GitHubRepoUrl (github) or Update:FeedUrl (folder) in appsettings.json."
+    },
+    "packId": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "",
+      "displayName": "Installer id",
+      "description": "The Velopack pack id: the installer's identity, the install folder's name and the prefix of the release files. Defaults to the project name. Do not change it once a version is in users' hands."
+    },
+    "exeName": {
+      "type": "parameter",
+      "datatype": "text",
+      "defaultValue": "",
+      "displayName": "Program file name",
+      "description": "Name of the program file without extension (the app project's AssemblyName), e.g. 'Cockpit' for Cockpit.exe. Defaults to the project name."
     },
     "skipCicd": {
       "type": "parameter",
@@ -42,6 +68,40 @@
       "valueTransform": "lowerCase",
       "replaces": "dmnsn.templates.avaloniaapplication",
       "description": "Lowercased project name for the dpkg package id (packaging/linux/)."
+    },
+    "packIdSeed": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "packId",
+        "fallbackVariableName": "name"
+      },
+      "replaces": "PACK_ID_DEFAULT",
+      "description": "The pack id that is written into the pipeline and the local installer script: --packId, or the project name."
+    },
+    "exeNameSeed": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "exeName",
+        "fallbackVariableName": "name"
+      },
+      "replaces": "EXE_NAME_DEFAULT",
+      "description": "The program file name that is written into the app project, the pipeline and the packaging scripts: --exeName, or the project name."
+    },
+    "releaseTagRegex": {
+      "type": "generated",
+      "generator": "switch",
+      "parameters": {
+        "evaluator": "C++",
+        "datatype": "string",
+        "cases": [
+          { "condition": "(updateSource == 'folder')", "value": "^v[0-9]+[.][0-9]+[.][0-9]+(-dev[.][0-9]+)?$" },
+          { "condition": "(true)",                     "value": "^v[0-9]+[.][0-9]+[.][0-9]+$" }
+        ]
+      },
+      "replaces": "RELEASE_TAG_REGEX_DEFAULT",
+      "description": "Which tags the release job builds. Pre-release tags (vX.Y.Z-dev.N) are published only to a folder, on the beta channel."
     }
   },
   "forms": {
