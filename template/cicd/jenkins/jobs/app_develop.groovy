@@ -5,7 +5,7 @@
 //
 // Branch discovery only - builds on every push to a branch matching the filter below. Runs this
 // repo's cicd/jenkins/Jenkinsfile, which reads env.BRANCH_NAME to tell this apart from a release
-// build and archives <version>-dev.<BUILD_NUMBER> artifacts (no GitHub Release). main is
+// build and archives <version>-dev.<BUILD_NUMBER> artifacts (nothing is published). main is
 // deliberately not discovered: releases come from tags.
 
 // TODO: confirm the folder - must match app_release.groovy exactly.

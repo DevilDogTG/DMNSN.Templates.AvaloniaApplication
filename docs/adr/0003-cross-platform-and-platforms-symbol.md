@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted - 2026-09-03.
+Accepted - 2026-09-03. The Windows Jenkins agent this ADR waits for exists since 2026-12-25 and the
+Windows stage is wired to it (ADR 0005); the default of `platforms` is still `linux`.
 
 ## Context
 

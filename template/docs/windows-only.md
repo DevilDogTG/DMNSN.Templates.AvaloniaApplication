@@ -43,7 +43,7 @@ public static class WindowsServiceCollectionExtensions
 Then in `App.axaml.cs`, after `AddCoreServices(...)`:
 
 ```csharp
-services.AddCoreServices(config["Update:GitHubRepoUrl"]);
+services.AddCoreServices(new UpdateSettings { /* as scaffolded */ });
 services.AddWindowsServices();
 ```
 

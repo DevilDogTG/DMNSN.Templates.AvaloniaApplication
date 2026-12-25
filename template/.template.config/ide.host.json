@@ -9,6 +9,21 @@
       "isVisible": "true"
     },
     {
+      "id": "updateSource",
+      "name": { "text": "Where releases are published (GitHub Releases or a plain HTTPS folder)" },
+      "isVisible": "true"
+    },
+    {
+      "id": "packId",
+      "name": { "text": "Installer id (empty: the project name)" },
+      "isVisible": "true"
+    },
+    {
+      "id": "exeName",
+      "name": { "text": "Program file name without extension (empty: the project name)" },
+      "isVisible": "true"
+    },
+    {
       "id": "skipCicd",
       "name": { "text": "Skip CI/CD pipeline (cicd/jenkins/)" },
       "isVisible": "true"
