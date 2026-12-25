@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using DMNSN.Templates.AvaloniaApplication.Core;
+using DMNSN.Templates.AvaloniaApplication.Core.Models;
 using DMNSN.Templates.AvaloniaApplication.ViewModels;
 using DMNSN.Templates.AvaloniaApplication.Views;
 using Microsoft.Extensions.Configuration;
@@ -37,6 +38,11 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
+    /// <summary>
+    /// Registers logging, the Core services and the view models, reading the update source from
+    /// <c>appsettings.json</c>.
+    /// </summary>
+    /// <returns>The populated service collection.</returns>
     private static ServiceCollection ConfigureServices()
     {
         var services = new ServiceCollection();
@@ -49,8 +55,14 @@ public partial class App : Application
         // Log.Logger is configured once in Program.Main; reuse it here.
         services.AddLogging(builder => builder.AddSerilog(Log.Logger, dispose: false));
 
-        // Core domain services: settings, Velopack update, sample greeting.
-        services.AddCoreServices(config["Update:GitHubRepoUrl"]);
+        // Core domain services: settings, Velopack update, sample greeting. The update source is
+        // whichever of Update:FeedUrl (a plain HTTPS folder) or Update:GitHubRepoUrl is filled in.
+        services.AddCoreServices(new UpdateSettings
+        {
+            FeedUrl = config["Update:FeedUrl"],
+            Channel = config["Update:Channel"],
+            GitHubRepoUrl = config["Update:GitHubRepoUrl"],
+        });
 
         // View models.
         services.AddSingleton<MainViewModel>();
