@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted - 2026-09-03. The Windows executor is a tracked follow-up.
+Accepted - 2026-09-03. Amended by ADR 0005 (2026-12-25): GitHub Releases is now one of two places a
+scaffolded app can publish to; the Windows stage is no longer dormant by design, uses the agent's
+pinned `vpk`, and signs only on request; the feed file is `releases.<channel>.json`.
 
 ## Context
 
