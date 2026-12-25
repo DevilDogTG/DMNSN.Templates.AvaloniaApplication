@@ -10,6 +10,14 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- No <GenerateDocumentationFile>: this is an application, not a library. Core keeps it on. -->
 
+    <!--
+      The program file's name: <AssemblyName>.exe on Windows, <AssemblyName> on Linux. Seeded
+      from the template's exeName parameter (default: the project name). Change it here and in
+      the three places that look for the published file: EXE_NAME in cicd/jenkins/Jenkinsfile,
+      packaging/windows/build-installer.ps1 and packaging/linux/build-deb.sh.
+    -->
+    <AssemblyName>EXE_NAME_DEFAULT</AssemblyName>
+
     <!-- Windows-only-consumed; keep it (Avalonia docs: window transparency / embedded controls). -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/app-icon.ico</ApplicationIcon>
