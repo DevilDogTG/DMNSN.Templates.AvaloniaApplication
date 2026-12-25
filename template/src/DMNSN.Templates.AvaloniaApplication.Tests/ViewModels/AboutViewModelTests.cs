@@ -1,11 +1,33 @@
 using DMNSN.Templates.AvaloniaApplication.Core.Services;
 using DMNSN.Templates.AvaloniaApplication.ViewModels;
 using NSubstitute;
+using Velopack;
 
 namespace DMNSN.Templates.AvaloniaApplication.Tests.ViewModels;
 
+/// <summary>
+/// Tests for <see cref="AboutViewModel"/>: the version it shows, and the update check and install
+/// commands against a substituted <see cref="IUpdateService"/>.
+/// </summary>
 public sealed class AboutViewModelTests
 {
+    /// <summary>Builds an update service substitute that is switched on or off.</summary>
+    /// <param name="isConfigured">Whether an update source is configured.</param>
+    /// <returns>The substitute.</returns>
+    private static IUpdateService CreateUpdateService(bool isConfigured)
+    {
+        var updates = Substitute.For<IUpdateService>();
+        updates.IsConfigured.Returns(isConfigured);
+        return updates;
+    }
+
+    /// <summary>Builds the update a check would return for one version.</summary>
+    /// <param name="version">The version on offer.</param>
+    /// <returns>The update.</returns>
+    private static UpdateInfo CreateUpdate(string version) =>
+        new(new VelopackAsset { Version = SemanticVersion.Parse(version) }, false);
+
+    /// <summary>The page shows a version without build metadata.</summary>
     [Fact]
     public void Reports_a_version()
     {
@@ -15,15 +37,91 @@ public sealed class AboutViewModelTests
         Assert.DoesNotContain("+", sut.Version);
     }
 
-    [Fact]
-    public void Reflects_update_configuration_state()
+    /// <summary>The first status line says whether an update source is configured.</summary>
+    /// <param name="isConfigured">Whether an update source is configured.</param>
+    /// <param name="expected">Text the status has to contain.</param>
+    [Theory]
+    [InlineData(true, "enabled")]
+    [InlineData(false, "not configured")]
+    public void Reflects_update_configuration_state(bool isConfigured, string expected)
     {
-        var updates = Substitute.For<IUpdateService>();
-        updates.IsConfigured.Returns(true);
+        var sut = new AboutViewModel(CreateUpdateService(isConfigured));
 
-        Assert.Contains("enabled", new AboutViewModel(updates).UpdateStatus);
+        Assert.Contains(expected, sut.UpdateStatus);
+    }
 
-        updates.IsConfigured.Returns(false);
-        Assert.Contains("not configured", new AboutViewModel(updates).UpdateStatus);
+    /// <summary>Without an update source there is nothing to check, so the command is disabled.</summary>
+    [Fact]
+    public void CheckForUpdatesCommand_NotConfigured_CannotExecute()
+    {
+        var sut = new AboutViewModel(CreateUpdateService(isConfigured: false));
+
+        Assert.False(sut.CheckForUpdatesCommand.CanExecute(null));
+    }
+
+    /// <summary>A found update is named in the status and switches the install command on.</summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task CheckForUpdatesCommand_UpdateFound_ReportsVersionAndEnablesInstall()
+    {
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns(CreateUpdate("1.2.3"));
+        var sut = new AboutViewModel(updates);
+
+        await sut.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Contains("1.2.3", sut.UpdateStatus);
+        Assert.True(sut.IsUpdateAvailable);
+        Assert.True(sut.InstallUpdateCommand.CanExecute(null));
+    }
+
+    /// <summary>A check that finds nothing says so and leaves the install command off.</summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task CheckForUpdatesCommand_NoUpdate_ReportsNoneAndKeepsInstallDisabled()
+    {
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns((UpdateInfo?)null);
+        var sut = new AboutViewModel(updates);
+
+        await sut.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        Assert.Contains("No update", sut.UpdateStatus);
+        Assert.False(sut.IsUpdateAvailable);
+        Assert.False(sut.InstallUpdateCommand.CanExecute(null));
+    }
+
+    /// <summary>Installing hands the update the check found to the service.</summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task InstallUpdateCommand_AfterCheck_PassesTheFoundUpdateToTheService()
+    {
+        var update = CreateUpdate("1.2.3");
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns(update);
+        updates.DownloadAndApplyAsync(update).Returns(true);
+        var sut = new AboutViewModel(updates);
+        await sut.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        await sut.InstallUpdateCommand.ExecuteAsync(null);
+
+        await updates.Received(1).DownloadAndApplyAsync(update);
+    }
+
+    /// <summary>An update that could not be applied is reported, and the app carries on.</summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task InstallUpdateCommand_DownloadFails_ReportsFailure()
+    {
+        var update = CreateUpdate("1.2.3");
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns(update);
+        updates.DownloadAndApplyAsync(update).Returns(false);
+        var sut = new AboutViewModel(updates);
+        await sut.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        await sut.InstallUpdateCommand.ExecuteAsync(null);
+
+        Assert.Contains("could not be installed", sut.UpdateStatus);
     }
 }
