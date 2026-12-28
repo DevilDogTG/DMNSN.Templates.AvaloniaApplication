@@ -8,7 +8,8 @@ namespace DMNSN.Templates.AvaloniaApplication.ViewModels;
 
 /// <summary>
 /// About page. Reports the assembly version, and is where the user checks for an update and
-/// installs it. Nothing here contacts the update source until the user asks.
+/// installs it. Nothing here contacts the update source until the user asks, and only one of the
+/// two commands runs at a time.
 /// </summary>
 public sealed partial class AboutViewModel : ViewModelBase
 {
@@ -23,6 +24,16 @@ public sealed partial class AboutViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
     private bool _isUpdateAvailable;
+
+    /// <summary>
+    /// True while a check or an install is running. Both commands are off meanwhile, so a second
+    /// click cannot change what the first one is still working on.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanCheckForUpdates))]
+    [NotifyCanExecuteChangedFor(nameof(CheckForUpdatesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallUpdateCommand))]
+    private bool _isBusy;
 
     /// <summary>Creates the page's view model.</summary>
     /// <param name="updateService">The update service the two commands call.</param>
@@ -43,8 +54,16 @@ public sealed partial class AboutViewModel : ViewModelBase
     /// <summary>Informational version, minus any build-metadata suffix.</summary>
     public string Version { get; }
 
-    /// <summary>True when an update source is configured, so a check has somewhere to look.</summary>
-    public bool CanCheckForUpdates => _updateService.IsConfigured;
+    /// <summary>
+    /// True when a check can start: an update source is configured, and no check or install is
+    /// running.
+    /// </summary>
+    public bool CanCheckForUpdates => _updateService.IsConfigured && !IsBusy;
+
+    /// <summary>
+    /// True when an install can start: a check found a version, and no check or install is running.
+    /// </summary>
+    private bool CanInstallUpdate => IsUpdateAvailable && !IsBusy;
 
     /// <summary>
     /// Asks the update source for a newer version and reports the result in
@@ -55,14 +74,22 @@ public sealed partial class AboutViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
     private async Task CheckForUpdatesAsync()
     {
-        UpdateStatus = "Checking for updates...";
+        IsBusy = true;
+        try
+        {
+            UpdateStatus = "Checking for updates...";
 
-        _pendingUpdate = await _updateService.CheckForUpdatesAsync();
+            _pendingUpdate = await _updateService.CheckForUpdatesAsync();
 
-        IsUpdateAvailable = _pendingUpdate is not null;
-        UpdateStatus = _pendingUpdate is { } update
-            ? $"Version {update.TargetFullRelease.Version} is available."
-            : "No update found.";
+            IsUpdateAvailable = _pendingUpdate is not null;
+            UpdateStatus = _pendingUpdate is { } update
+                ? $"Version {update.TargetFullRelease.Version} is available."
+                : "No update found.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     /// <summary>
@@ -70,7 +97,7 @@ public sealed partial class AboutViewModel : ViewModelBase
     /// the process exits inside the call; when it does not, the status says so.
     /// </summary>
     /// <returns>A task that ends only when the update was not applied.</returns>
-    [RelayCommand(CanExecute = nameof(IsUpdateAvailable))]
+    [RelayCommand(CanExecute = nameof(CanInstallUpdate))]
     private async Task InstallUpdateAsync()
     {
         if (_pendingUpdate is not { } update)
@@ -78,13 +105,21 @@ public sealed partial class AboutViewModel : ViewModelBase
             return;
         }
 
-        UpdateStatus = "Downloading the update...";
-
-        var applied = await _updateService.DownloadAndApplyAsync(update);
-
-        if (!applied)
+        IsBusy = true;
+        try
         {
-            UpdateStatus = "The update could not be installed - see the log.";
+            UpdateStatus = "Downloading the update...";
+
+            var applied = await _updateService.DownloadAndApplyAsync(update);
+
+            if (!applied)
+            {
+                UpdateStatus = "The update could not be installed - see the log.";
+            }
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 }
