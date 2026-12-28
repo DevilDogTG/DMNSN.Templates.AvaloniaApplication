@@ -62,10 +62,11 @@ if [[ ! -f "$APP_BIN" ]]; then
 fi
 chmod 0755 "$APP_BIN"
 
-# 3. /usr/bin launcher (not a symlink: keeps argv[0] sane and lets us set cwd if needed)
+# 3. /usr/bin launcher (not a symlink: keeps argv[0] sane and lets us set cwd if needed). The
+#    path is quoted: the binary's name is free text and may hold a space.
 cat > "$STAGE/usr/bin/$PKG_NAME" <<LAUNCHER
 #!/bin/sh
-exec /opt/$PKG_NAME/$APP_BINARY "\$@"
+exec "/opt/$PKG_NAME/$APP_BINARY" "\$@"
 LAUNCHER
 chmod 0755 "$STAGE/usr/bin/$PKG_NAME"
 
