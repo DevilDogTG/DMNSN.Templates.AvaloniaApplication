@@ -99,6 +99,7 @@ files there with `vpk upload local`:
 
 ```text
 <NFS export>/<RELEASE_SUBDIR>/
+├── .publish.lock   empty; the pipeline's lock, see below
 ├── win/      <id>-win-Setup.exe, <id>-win-Portable.zip, <id>-<version>-full.nupkg, releases.win.json
 ├── beta/     <id>-beta-Setup.exe, <id>-beta-Portable.zip, <id>-<version>-beta-full.nupkg, releases.beta.json
 └── linux/    *_amd64.deb   (only with a Linux platform; never deleted by the pipeline)
@@ -107,6 +108,13 @@ files there with `vpk upload local`:
 `vpk upload local` merges the new release into the channel's feed file and deletes the packages of
 releases beyond the newest `RELEASE_KEEP`. `Setup.exe` and `Portable.zip` carry no version in their
 names, so a download link stays the same from release to release.
+
+Every tag builds in a job of its own, so two tags can reach this stage at the same moment. `vpk`
+reads the feed file, merges and writes it back, and two publishers side by side could lose one of
+the two releases from the feed. The stage therefore runs `vpk upload local` under `flock` on
+`<RELEASE_SUBDIR>/.publish.lock`: one publisher at a time, for every pod that mounts the export.
+A publisher waits up to 10 minutes for the lock and then fails the build. The export has to
+support file locks (NFSv4, or NFSv3 with its lock service; not a mount with `nolock`).
 
 Settings, all in `jenkins/Jenkinsfile`:
 

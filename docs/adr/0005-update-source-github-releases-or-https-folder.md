@@ -111,6 +111,12 @@ YAML: a pod is created before the `environment` block is read. The sub-folder, t
 releases kept and the pinned `vpk` version are `environment` settings. `vpk` is taken from the
 build image when it has one; else the stage installs the pinned version for that build.
 
+`vpk upload local` runs under `flock` on a lock file in the release sub-folder. Each tag is a job of
+its own, so `disableConcurrentBuilds()` does not keep two tags apart, and `vpk` reads, merges and
+rewrites the channel's feed file: two publishers at once could lose a release from it. The lock is
+on the share and not in Jenkins (the `lock` step) because it then needs no plugin and also holds
+for a publisher that is not this pipeline. It needs an export with file locking.
+
 ### 7. Installer id and program file name are set apart from the project name
 
 `--packId` and `--exeName`, each defaulting to the project name (`coalesce` generator). The app
