@@ -388,12 +388,25 @@ spec:
                         # Copies the packed files into the channel's folder, merges this release into
                         # the feed file there (releases.<channel>.json) and deletes the packages of
                         # releases beyond the newest RELEASE_KEEP.
+                        #
+                        # One publisher at a time. Every tag builds in a job of its own, so two tags can
+                        # reach this stage together, and vpk reads the feed file, merges and writes it
+                        # back: side by side, one of the two releases can drop out of the feed. The
+                        # lock is a file on the share itself, so it holds for every pod that mounts the
+                        # export, and it is released when vpk ends, also when the pod dies. It needs an
+                        # export with file locking (NFSv4, or NFSv3 with its lock service).
                         mkdir -p "$FEED_ROOT/$CHANNEL"
-                        vpk upload local \
-                            --outputDir "$ARTIFACT_DIR/windows" \
-                            --channel "$CHANNEL" \
-                            --path "$FEED_ROOT/$CHANNEL" \
-                            --keepMaxReleases "$RELEASE_KEEP"
+                        status=0
+                        flock --timeout 600 --conflict-exit-code 75 "$FEED_ROOT/.publish.lock" \
+                            vpk upload local \
+                                --outputDir "$ARTIFACT_DIR/windows" \
+                                --channel "$CHANNEL" \
+                                --path "$FEED_ROOT/$CHANNEL" \
+                                --keepMaxReleases "$RELEASE_KEEP" || status=$?
+                        if [ "$status" -eq 75 ]; then
+                            echo "Another publish held $FEED_ROOT/.publish.lock for 10 minutes - giving up."
+                        fi
+                        [ "$status" -eq 0 ] || exit "$status"
                         ls -l "$FEED_ROOT/$CHANNEL"
                     fi
 
