@@ -108,6 +108,62 @@ public sealed class AboutViewModelTests
         await updates.Received(1).DownloadAndApplyAsync(update);
     }
 
+    /// <summary>
+    /// While an install is downloading, neither command can start: a second check must not clear
+    /// the update that is being installed. Both come back once the install has ended.
+    /// </summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task CheckForUpdatesCommand_WhileInstallIsRunning_CannotExecuteUntilItEnds()
+    {
+        var update = CreateUpdate("1.2.3");
+        var download = new TaskCompletionSource<bool>();
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns(update);
+        updates.DownloadAndApplyAsync(update).Returns(download.Task);
+        var sut = new AboutViewModel(updates);
+        await sut.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        var install = sut.InstallUpdateCommand.ExecuteAsync(null);
+        var checkWhileInstalling = sut.CheckForUpdatesCommand.CanExecute(null);
+        var installWhileInstalling = sut.InstallUpdateCommand.CanExecute(null);
+        var statusWhileInstalling = sut.UpdateStatus;
+        download.SetResult(false);
+        await install;
+
+        Assert.False(checkWhileInstalling);
+        Assert.False(installWhileInstalling);
+        Assert.Contains("Downloading", statusWhileInstalling);
+        Assert.True(sut.CheckForUpdatesCommand.CanExecute(null));
+        Assert.True(sut.InstallUpdateCommand.CanExecute(null));
+    }
+
+    /// <summary>
+    /// While a check is running, an install of the version an earlier check found cannot start.
+    /// </summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task InstallUpdateCommand_WhileCheckIsRunning_CannotExecuteUntilItEnds()
+    {
+        var update = CreateUpdate("1.2.3");
+        var secondCheck = new TaskCompletionSource<UpdateInfo?>();
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns(Task.FromResult<UpdateInfo?>(update), secondCheck.Task);
+        var sut = new AboutViewModel(updates);
+        await sut.CheckForUpdatesCommand.ExecuteAsync(null);
+
+        var check = sut.CheckForUpdatesCommand.ExecuteAsync(null);
+        var installWhileChecking = sut.InstallUpdateCommand.CanExecute(null);
+        var checkWhileChecking = sut.CheckForUpdatesCommand.CanExecute(null);
+        secondCheck.SetResult(update);
+        await check;
+
+        Assert.False(installWhileChecking);
+        Assert.False(checkWhileChecking);
+        Assert.True(sut.InstallUpdateCommand.CanExecute(null));
+        Assert.True(sut.CheckForUpdatesCommand.CanExecute(null));
+    }
+
     /// <summary>An update that could not be applied is reported, and the app carries on.</summary>
     /// <returns>A task for the test runner.</returns>
     [Fact]
