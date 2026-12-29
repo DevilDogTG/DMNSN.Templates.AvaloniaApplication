@@ -209,6 +209,8 @@ spec:
                                     foreach ($dir in "publish-win", "$env:ARTIFACT_DIR/windows") {
                                         if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
                                     }
+                                    # And without the signing certificate of a build whose agent went down.
+                                    Remove-Item "sign-*.pfx" -Force
 
                                     dotnet publish "$env:APP_PROJECT" --configuration Release `
                                         --runtime win-x64 --self-contained true `
@@ -245,10 +247,13 @@ spec:
                                     try {
                                         if ($env:SIGNING_CERT_BASE64) {
                                             # vpk signs the program files before it packs them and Setup.exe after.
-                                            # The certificate is on disk only while this step runs. Neither its
-                                            # path nor the password may hold a space or a double quote: Windows
+                                            # The certificate is on disk only while this step runs. It lies in the
+                                            # workspace, not in the temp folder: an aborted build may never reach
+                                            # the "finally" below, and then the stage's cleanup deletes it. Neither
+                                            # its path nor the password may hold a space or a double quote: Windows
                                             # PowerShell passes them on without quoting.
-                                            $pfx = Join-Path ([IO.Path]::GetTempPath()) ("sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
+                                            $pfx = Join-Path $PWD.Path ("sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
+                                            if ($pfx -match " ") { throw "signing needs a workspace path without a space: $pfx" }
                                             [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT_BASE64))
                                             $packArgs += "--signParams"
                                             $packArgs += "/fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $pfx /p $env:SIGNING_CERT_PASSWORD"

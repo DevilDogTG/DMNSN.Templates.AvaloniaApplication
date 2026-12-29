@@ -74,7 +74,7 @@ project); both are at the top of the Jenkinsfile.
 
 `SIGN_WINDOWS = 'true'` in the Jenkinsfile signs the program files and `Setup.exe` through
 `vpk pack --signParams`. It needs the two credentials in `seed/README.md`. Neither the password nor
-the agent's temp path may contain a space or a double quote. Unsigned installers work, but Windows
+the job's workspace path may contain a space or a double quote. Unsigned installers work, but Windows
 SmartScreen warns the user.
 
 ## Where a release goes: `UPDATE_SOURCE`
