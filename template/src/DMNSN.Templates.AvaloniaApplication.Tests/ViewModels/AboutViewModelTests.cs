@@ -91,6 +91,37 @@ public sealed class AboutViewModelTests
         Assert.False(sut.InstallUpdateCommand.CanExecute(null));
     }
 
+    /// <summary>The check at startup reports a found version and downloads nothing.</summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task CheckForUpdatesAtStartupAsync_UpdateFound_ReportsVersionWithoutInstalling()
+    {
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns(CreateUpdate("1.2.3"));
+        var sut = new AboutViewModel(updates);
+
+        await sut.CheckForUpdatesAtStartupAsync();
+
+        Assert.Contains("1.2.3", sut.UpdateStatus);
+        Assert.True(sut.InstallUpdateCommand.CanExecute(null));
+        await updates.Received(1).CheckForUpdatesAsync();
+        await updates.DidNotReceive().DownloadAndApplyAsync(Arg.Any<UpdateInfo>());
+    }
+
+    /// <summary>Without an update source the check at startup asks nobody and keeps the status.</summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task CheckForUpdatesAtStartupAsync_NotConfigured_DoesNothing()
+    {
+        var updates = CreateUpdateService(isConfigured: false);
+        var sut = new AboutViewModel(updates);
+
+        await sut.CheckForUpdatesAtStartupAsync();
+
+        Assert.Contains("not configured", sut.UpdateStatus);
+        await updates.DidNotReceive().CheckForUpdatesAsync();
+    }
+
     /// <summary>Installing hands the update the check found to the service.</summary>
     /// <returns>A task for the test runner.</returns>
     [Fact]

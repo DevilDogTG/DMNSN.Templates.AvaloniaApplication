@@ -75,10 +75,10 @@ one source; with both empty the updater is off.
 | `Channel` | Empty: follow the channel this copy was packed for (`win` for a stable version, `beta` for a pre-release). A value switches the installed copy to that channel on its next update, even when the newest version there is lower. |
 
 The About page has the two buttons: **Check for updates** and, once a version is found,
-**Install and restart**. Nothing contacts the update source before the first click. A check that
-fails (offline, feed down, wrong URL) is logged and the app keeps running. Call
-`IUpdateService.CheckForUpdatesAsync()` from your own code to check at another moment, e.g. at
-startup.
+**Install and restart**. The app also checks once by itself each time it starts: the result only
+shows as the status on the About page, and nothing is downloaded before a click. Remove the
+`desktop.Startup` handler in `App.axaml.cs` to check only on a click. A check that fails (offline,
+feed down, wrong URL) is logged and the app keeps running.
 
 A copy that was not installed by Velopack (`dotnet run`, a debugger) skips the check. Linux updates
 are delivered via the `.deb` / apt, not Velopack.
