@@ -51,6 +51,9 @@ if (-not $Channel) {
 Write-Host "Building installer for $packId $version (channel $Channel)" -ForegroundColor Cyan
 
 Write-Host "`nPublishing (self-contained win-x64)..." -ForegroundColor Cyan
+# Start from an empty folder: publish deletes nothing, so a program file of an earlier build (say,
+# from before a rename) would pass the check below and be packed.
+if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
 # dotnet looks for global.json (the SDK pin) from the current directory up, not from the project.
 Push-Location $repoRoot
 try {
