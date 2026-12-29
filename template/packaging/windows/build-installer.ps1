@@ -51,13 +51,19 @@ if (-not $Channel) {
 Write-Host "Building installer for $packId $version (channel $Channel)" -ForegroundColor Cyan
 
 Write-Host "`nPublishing (self-contained win-x64)..." -ForegroundColor Cyan
-dotnet publish $appCsproj `
-    --configuration $Configuration `
-    --runtime win-x64 `
-    --self-contained true `
-    -p:PublishSingleFile=true `
-    -p:DebugType=embedded `
-    --output $publishDir
+# dotnet looks for global.json (the SDK pin) from the current directory up, not from the project.
+Push-Location $repoRoot
+try {
+    dotnet publish $appCsproj `
+        --configuration $Configuration `
+        --runtime win-x64 `
+        --self-contained true `
+        -p:PublishSingleFile=true `
+        -p:DebugType=embedded `
+        --output $publishDir
+} finally {
+    Pop-Location
+}
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed' }
 
 if (-not (Test-Path (Join-Path $publishDir "$exeName.exe"))) {

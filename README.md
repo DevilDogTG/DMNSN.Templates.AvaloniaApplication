@@ -17,6 +17,7 @@ Acme.Cockpit/
 ├── .gitignore · .gitattributes · .editorconfig · nuget.config
 ├── README.md
 ├── version.json                        single source of truth for the version
+├── global.json                         pins the .NET SDK to 10.0.x
 ├── Directory.Build.props               version.json -> <Version>
 ├── Directory.Packages.props            central package versions
 ├── Acme.Cockpit.slnx
@@ -118,12 +119,14 @@ dotnet pack DMNSN.Templates.AvaloniaApplication.Template.csproj -c Release
 dotnet new install ./bin/Release/DMNSN.Templates.AvaloniaApplication.1.0.0.nupkg
 dotnet new dmnsn-avalonia -n Acme.Cockpit -o .scaffold-test/acme
 
-dotnet build .scaffold-test/acme -warnaserror
-dotnet test  .scaffold-test/acme
+cd .scaffold-test/acme              # dotnet reads global.json from the current directory up
+dotnet build -warnaserror
+dotnet test
+cd ../..
 
 dotnet new uninstall DMNSN.Templates.AvaloniaApplication
 ```
 
 `dotnet pack` self-verifies: a `VerifyTemplateContent` target inspects the produced `.nupkg` and
-fails the build if `.template.config/`, `template/.gitignore`, `template/version.json`, or any
-`.axaml` is missing, or if local working state (`.vs`, `bin`, `obj`) leaked in.
+fails the build if `.template.config/`, `template/.gitignore`, `template/version.json`,
+`template/global.json`, or any `.axaml` is missing, or if local working state (`.vs`, `bin`, `obj`) leaked in.

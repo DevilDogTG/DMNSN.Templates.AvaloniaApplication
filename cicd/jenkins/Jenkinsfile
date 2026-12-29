@@ -122,7 +122,8 @@ spec:
                         "content/template/.template.config/template.json" \
                         "content/template/.template.config/ide.host.json" \
                         "content/template/.gitignore" \
-                        "content/template/version.json"
+                        "content/template/version.json" \
+                        "content/template/global.json"
                     do
                         test -f "$ARTIFACT_DIR/verify/$f" || { echo "MISSING: $f"; exit 1; }
                     done
@@ -146,13 +147,17 @@ spec:
                     dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.App -o "$S/app"
                     grep -qF "UPDATE_SOURCE = 'github'" "$S/app/cicd/jenkins/Jenkinsfile"
                     grep -qF "PACK_ID  = 'Smoke.App'"   "$S/app/cicd/jenkins/Jenkinsfile"
-                    dotnet build "$S/app" -c Release -warnaserror
-                    dotnet test  "$S/app" -c Release --no-build
+                    # dotnet reads global.json from the current directory up, so build from inside.
+                    cd "$S/app"
+                    dotnet --version | grep -q '^10[.]0[.]'
+                    dotnet build -c Release -warnaserror
+                    dotnet test  -c Release --no-build
                     # A develop or beta build of the scaffolded pipeline passes a pre-release version.
-                    dotnet build "$S/app" -c Release -warnaserror -p:Version=1.0.0-dev.1
-                    dotnet publish "$S/app/src/Smoke.App" -c Release -r linux-x64 --self-contained true \
+                    dotnet build -c Release -warnaserror -p:Version=1.0.0-dev.1
+                    dotnet publish src/Smoke.App -c Release -r linux-x64 --self-contained true \
                         -p:PublishSingleFile=true -o "$S/pub"
                     test -x "$S/pub/Smoke.App"
+                    cd "$WORKSPACE"
 
                     # 2. --platforms windows: no Linux packaging, still builds.
                     dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.Win -o "$S/win" --platforms windows
