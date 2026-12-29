@@ -200,6 +200,15 @@ spec:
                         test ! -e "$S/app/$leaked" || { echo "ERROR: $leaked leaked."; exit 1; }
                     done
 
+                    # 8. git ignores what a scaffolded app builds, and nothing the template ships.
+                    dotnet new "$TEMPLATE_SHORT_NAME" -n Smoke.Git -o "$S/git" --platforms both
+                    git -C "$S/git" init -q
+                    for built in publish/a publish-win/a.exe publish-linux/a out-win/Setup.exe out-linux/a.deb artifacts/a; do
+                        git -C "$S/git" check-ignore -q "$built" || { echo "ERROR: $built is not ignored."; exit 1; }
+                    done
+                    test -z "$(git -C "$S/git" status --porcelain --ignored | grep '^!!')" \
+                        || { echo "ERROR: .gitignore hides a file the template ships."; exit 1; }
+
                     dotnet new uninstall "$PACKAGE_ID"
                     echo "Smoke passed."
                 '''
