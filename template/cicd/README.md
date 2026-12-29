@@ -49,7 +49,8 @@ if that version is also published on `beta`, or once the copy switches channel (
 - **Windows `Setup.exe`** runs on a Jenkins agent labelled **`dotnet10-sdk-windows && velopack`**.
   Velopack's `vpk pack` only builds a Windows installer on Windows - a Linux node cannot
   cross-build it. What the label promises, and what the stage relies on:
-  - the .NET 10 SDK and Git;
+  - the .NET 10 SDK and Git. Newer SDKs may be installed next to it: `global.json` keeps the build
+    on 10.0.x, and the build fails when no 10.0.x SDK is there;
   - **`vpk` on the machine PATH, pinned** to the version of the `Velopack` package in
     `Directory.Packages.props` (1.2.0). The stage never installs or updates `vpk`: the build
     account is not an administrator. It fails with a clear message when `vpk` is missing.

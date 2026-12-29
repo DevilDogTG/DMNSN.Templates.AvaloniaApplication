@@ -69,6 +69,12 @@ The CommunityToolkit.Mvvm generator otherwise runs 2-3x on SDK 10.x (NuGet fails
 Roslyn is newer than every analyzer folder the package ships) and every generated member collides
 with CS0102 / CS0111. Same workaround as `dmnsn-lib` ADR 0002. Delete when the toolchain is fixed.
 
+### 11. `template/global.json` pins the SDK to 10.0.x
+
+`10.0.100` with `rollForward: latestFeature`: any 10.0.x SDK, never the next major version. Without it
+`dotnet` takes the newest SDK on the machine, so the Windows agent built with 11 and the Linux pod
+with 10, for the same commit. Raise it together with the target framework.
+
 ## Consequences
 
 - `Avalonia.Diagnostics` is pinned to `11.3.x` (no 12.x exists); it is Debug-only so the skew is
