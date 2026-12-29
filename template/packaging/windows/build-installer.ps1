@@ -82,6 +82,8 @@ if (-not (Get-Command vpk -ErrorAction SilentlyContinue)) {
 # Full packages only (--delta None): every update replaces the whole version, and no earlier
 # release has to be on disk to pack this one.
 Write-Host "`nPacking installer..." -ForegroundColor Cyan
+# vpk refuses a version that is already in the output folder, so a rebuild needs an empty one.
+if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
 vpk pack `
     --packId   $packId `
     --packVersion $version `
