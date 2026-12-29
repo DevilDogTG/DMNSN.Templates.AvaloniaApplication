@@ -104,6 +104,7 @@
 			<_PackedIdeHost Include="$(_PackVerifyDir)**\.template.config\ide.host.json" />
 			<_PackedGitignore Include="$(_PackVerifyDir)**\template\.gitignore" />
 			<_PackedVersionJson Include="$(_PackVerifyDir)**\template\version.json" />
+			<_PackedGlobalJson Include="$(_PackVerifyDir)**\template\global.json" />
 			<_PackedAxaml Include="$(_PackVerifyDir)**\template\**\*.axaml" />
 
 			<!-- Local working state that must never reach a scaffolded application. -->
@@ -122,13 +123,15 @@
 		       Text="Template pack is missing template/.gitignore - every scaffolded app would start with no gitignore. Most likely cause: NoDefaultExcludes is not true, which makes NuGet drop dot-prefixed files." />
 		<Error Condition="'@(_PackedVersionJson)' == ''"
 		       Text="Template pack is missing template/version.json - it is the single source of truth for the scaffolded app's version (read by Directory.Build.props and the Jenkins pipeline)." />
+		<Error Condition="'@(_PackedGlobalJson)' == ''"
+		       Text="Template pack is missing template/global.json - scaffolded apps would build with the newest SDK on each machine instead of 10.0.x." />
 		<Error Condition="'@(_PackedAxaml)' == ''"
 		       Text="Template pack contains no .axaml files - the Avalonia UI body did not get packed. Check the Content include glob above." />
 
 		<Error Condition="'@(_PackedJunk)' != ''"
 		       Text="Template pack contains local working state that would be scaffolded into every new application: @(_PackedJunk->'%(RecursiveDir)%(Filename)%(Extension)', ', '). Widen the Exclude on the Content glob above." />
 
-		<Message Importance="high" Text="Template pack verified: .template.config/, .gitignore, version.json and .axaml present, no local working state, in $(PackageId).$(PackageVersion).nupkg" />
+		<Message Importance="high" Text="Template pack verified: .template.config/, .gitignore, version.json, global.json and .axaml present, no local working state, in $(PackageId).$(PackageVersion).nupkg" />
 
 		<RemoveDir Directories="$(_PackVerifyDir)" />
 	</Target>
