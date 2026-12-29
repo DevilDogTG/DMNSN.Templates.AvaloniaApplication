@@ -430,10 +430,16 @@ FodyWeavers.xsd
 # ── Avalonia / .NET desktop / JetBrains Rider / Velopack ──────────────────
 *.DotSettings.user
 .idea/
-publish/            # dotnet publish output
-publish-*/          # per-RID publish output (publish-win, publish-linux)
-artifacts/          # Jenkins build artifacts
-out-win/ out-linux/ # packaging output (Velopack Setup.exe, .deb)
-*.received.*        # Verify / Avalonia.Headless snapshot tests
+# A comment needs a line of its own: behind a pattern, git reads it as part of the pattern.
+# dotnet publish output, also per platform (publish-win, publish-linux)
+publish/
+publish-*/
+# Jenkins build artifacts
+artifacts/
+# Packaging output (Velopack Setup.exe, .deb)
+out-win/
+out-linux/
+# Verify / Avalonia.Headless snapshot tests
+*.received.*
 logs/
 dist/
