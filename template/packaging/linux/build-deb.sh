@@ -41,6 +41,11 @@ APP_NAME="DMNSN.Templates.AvaloniaApplication"
 APP_BINARY="EXE_NAME_DEFAULT"
 
 DEB_NAME="${APP_NAME}_${VERSION}_amd64.deb"
+
+# The version apt compares. A pre-release gets a "~" for its "-" (1.0.0-dev.1 -> 1.0.0~dev.1): dpkg
+# sorts "~" before everything else, so the stable 1.0.0 counts as newer. With the "-" it would not,
+# and whoever installed the pre-release would never be offered the stable version.
+DEB_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/')"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
@@ -78,7 +83,7 @@ install -m 0644 "$REPO_ROOT/src/$APP_NAME/Assets/app-icon.png" \
   "$STAGE/usr/share/icons/hicolor/256x256/apps/$PKG_NAME.png"
 
 # 5. DEBIAN/control with version + package name stamped in
-sed -e "s/\${VERSION}/$VERSION/g" -e "s/\${PKG_NAME}/$PKG_NAME/g" \
+sed -e "s/\${VERSION}/$DEB_VERSION/g" -e "s/\${PKG_NAME}/$PKG_NAME/g" \
   "$SCRIPT_DIR/control.template" > "$STAGE/DEBIAN/control"
 
 # 6. Build
