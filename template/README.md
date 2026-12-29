@@ -9,6 +9,9 @@ A cross-platform (Windows + Linux) Avalonia desktop application.
 
 ## Building
 
+Needs a .NET 10 SDK. `global.json` accepts any 10.0.x and never a newer major version, so a machine
+that also has .NET 11 builds with the same SDK as Jenkins.
+
 ```bash
 dotnet build DMNSN.Templates.AvaloniaApplication.slnx -warnaserror
 dotnet test  DMNSN.Templates.AvaloniaApplication.slnx
@@ -27,6 +30,7 @@ console window on Windows.
 
 ```text
 ├── version.json                        single source of truth for the version
+├── global.json                         pins the .NET SDK to 10.0.x
 ├── Directory.Build.props               version.json -> <Version>/<AssemblyVersion>/...
 ├── Directory.Packages.props            central package versions (edit here to bump)
 ├── src/
