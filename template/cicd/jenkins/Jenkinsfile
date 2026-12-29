@@ -302,19 +302,28 @@ spec:
                 // reads the feed file (releases.win.json) from the latest release, so Setup.exe,
                 // the *-full.nupkg and the feed file must all be attached or in-app updates never
                 // find anything.
+                //
+                // The build image has neither python3 nor jq, so the JSON is handled with sed and awk.
+                // GITHUB_TOKEN_PSW is the token alone; GITHUB_TOKEN would be "username:token".
                 sh '''
                     set -eu
                     TAG="v$PACKAGE_VERSION"
                     API="https://api.github.com/repos/$GITHUB_REPO"
-                    AUTH="Authorization: token $GITHUB_TOKEN"
+                    AUTH="Authorization: token $GITHUB_TOKEN_PSW"
 
                     NOTES=$( [ -f RELEASE-NOTES.md ] && cat RELEASE-NOTES.md || echo "Release $TAG" )
+
+                    # The notes as the inside of a JSON string: no control characters, backslash, quote
+                    # and tab escaped, line ends written as a backslash and an n.
+                    BODY=$(printf '%s' "$NOTES" | tr -d '\\000-\\010\\013-\\037' \
+                        | sed -e 's/[\\\\"]/\\\\&/g' -e 's/\\t/\\\\t/g' \
+                        | awk 'NR > 1 { printf "%s", "\\\\n" } { printf "%s", $0 }')
 
                     REL=$(curl -sf -H "$AUTH" "$API/releases/tags/$TAG" || true)
                     ID=$(echo "$REL" | grep -oE '"id":[[:space:]]*[0-9]+' | head -1 | grep -oE '[0-9]+' || true)
                     if [ -z "$ID" ]; then
                         REL=$(curl -sf -X POST -H "$AUTH" "$API/releases" \
-                            -d "$(printf '{"tag_name":"%s","name":"%s","body":%s}' "$TAG" "$TAG" "$(printf '%s' "$NOTES" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')")")
+                            -d "$(printf '{"tag_name":"%s","name":"%s","body":"%s"}' "$TAG" "$TAG" "$BODY")")
                         ID=$(echo "$REL" | grep -oE '"id":[[:space:]]*[0-9]+' | head -1 | grep -oE '[0-9]+')
                     fi
                     [ -n "$ID" ] || { echo "Could not create/find release $TAG"; exit 1; }
@@ -322,9 +331,18 @@ spec:
                     UP="https://uploads.github.com/repos/$GITHUB_REPO/releases/$ID/assets"
                     find "$ARTIFACT_DIR/linux" "$ARTIFACT_DIR/windows" -type f 2>/dev/null | while read -r f; do
                         name=$(basename "$f")
-                        # Delete a same-named asset first so re-runs are idempotent.
-                        existing=$(curl -sf -H "$AUTH" "$API/releases/$ID/assets" | grep -oE "\\"id\\":[[:space:]]*[0-9]+,\\"name\\":\\"$name\\"" | grep -oE '[0-9]+' | head -1 || true)
-                        [ -n "$existing" ] && curl -sf -X DELETE -H "$AUTH" "$API/releases/assets/$existing" || true
+                        # Delete a same-named asset first so re-runs are idempotent: GitHub refuses a
+                        # second upload of a name. Each asset starts with its own URL, which ends in
+                        # its id; remember the last id seen until the name matches.
+                        assets=$(curl -sSf -H "$AUTH" "$API/releases/$ID/assets?per_page=100")
+                        existing=$(printf '%s' "$assets" \
+                            | grep -oE '/releases/assets/[0-9]+"|"name":[[:space:]]*"[^"]*"' \
+                            | awk -F'"' -v name="$name" '
+                                /^.releases.assets/ { id = $1; sub(/.*[^0-9]/, "", id); next }
+                                $4 == name          { print id; exit }')
+                        if [ -n "$existing" ]; then
+                            curl -sSf -X DELETE -H "$AUTH" "$API/releases/assets/$existing"
+                        fi
                         echo "Uploading $name"
                         curl -sf -X POST -H "$AUTH" -H "Content-Type: application/octet-stream" \
                             --data-binary @"$f" "$UP?name=$name" > /dev/null
