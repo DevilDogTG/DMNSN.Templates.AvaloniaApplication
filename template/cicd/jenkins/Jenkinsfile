@@ -209,8 +209,14 @@ spec:
                                     foreach ($dir in "publish-win", "$env:ARTIFACT_DIR/windows") {
                                         if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
                                     }
-                                    # And without the signing certificate of a build whose agent went down.
-                                    Remove-Item "sign-*.pfx" -Force
+
+                                    # Delete signing certificates of builds whose agent went down. Every tag has
+                                    # a workspace of its own, so look in the neighbours too. A file older than
+                                    # this stage may run cannot belong to a build that is still going.
+                                    Remove-Item "ci-sign-*.pfx" -Force
+                                    Get-ChildItem "../*/ci-sign-*.pfx" -Force |
+                                        Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-2) } |
+                                        Remove-Item -Force
 
                                     dotnet publish "$env:APP_PROJECT" --configuration Release `
                                         --runtime win-x64 --self-contained true `
@@ -252,8 +258,13 @@ spec:
                                             # the "finally" below, and then the stage's cleanup deletes it. Neither
                                             # its path nor the password may hold a space or a double quote: Windows
                                             # PowerShell passes them on without quoting.
-                                            $pfx = Join-Path $PWD.Path ("sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
+                                            $pfx = Join-Path $PWD.Path ("ci-sign-" + [Guid]::NewGuid().ToString("N") + ".pfx")
                                             if ($pfx -match " ") { throw "signing needs a workspace path without a space: $pfx" }
+                                            # Only the build account may read it, whatever the workspace allows.
+                                            $account = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+                                            New-Item $pfx -ItemType File | Out-Null
+                                            icacls $pfx /inheritance:r /grant:r "*${account}:F" | Out-Null
+                                            if ($LASTEXITCODE -ne 0) { throw "could not restrict access to $pfx" }
                                             [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGNING_CERT_BASE64))
                                             $packArgs += "--signParams"
                                             $packArgs += "/fd SHA256 /td SHA256 /tr http://timestamp.digicert.com /f $pfx /p $env:SIGNING_CERT_PASSWORD"
