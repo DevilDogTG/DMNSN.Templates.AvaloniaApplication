@@ -108,6 +108,26 @@ public sealed class AboutViewModelTests
         await updates.DidNotReceive().DownloadAndApplyAsync(Arg.Any<UpdateInfo>());
     }
 
+    /// <summary>
+    /// A check at startup that finds nothing, or fails, keeps the first status: it must not claim
+    /// that there is no update.
+    /// </summary>
+    /// <returns>A task for the test runner.</returns>
+    [Fact]
+    public async Task CheckForUpdatesAtStartupAsync_NoUpdate_KeepsTheStatus()
+    {
+        var updates = CreateUpdateService(isConfigured: true);
+        updates.CheckForUpdatesAsync().Returns((UpdateInfo?)null);
+        var sut = new AboutViewModel(updates);
+        var before = sut.UpdateStatus;
+
+        await sut.CheckForUpdatesAtStartupAsync();
+
+        Assert.Equal(before, sut.UpdateStatus);
+        Assert.True(sut.CheckForUpdatesCommand.CanExecute(null));
+        await updates.Received(1).CheckForUpdatesAsync();
+    }
+
     /// <summary>Without an update source the check at startup asks nobody and keeps the status.</summary>
     /// <returns>A task for the test runner.</returns>
     [Fact]

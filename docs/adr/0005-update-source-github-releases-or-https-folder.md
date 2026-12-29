@@ -78,8 +78,8 @@ copy that Velopack did not install skips the check; a failed check or download i
 `AboutViewModel` gets a check command and an install-and-restart command. Nothing is downloaded
 before the user clicks.
 
-Changed 2026-12-29: the app also runs the check command once at startup. Its result is only the
-status on the About page. Before, a check at startup was left to each app.
+Changed 2026-12-29: the app also checks once at startup. A found version shows only as the status
+on the About page. Before, a check at startup was left to each app.
 
 ### 4. Channels follow the version; full packages only
 
