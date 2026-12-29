@@ -75,8 +75,11 @@ copy that Velopack did not install skips the check; a failed check or download i
 
 ### 3. The About page is the caller
 
-`AboutViewModel` gets a check command and an install-and-restart command. Nothing contacts the
-update source before the user clicks. A check at startup is left to each app.
+`AboutViewModel` gets a check command and an install-and-restart command. Nothing is downloaded
+before the user clicks.
+
+Changed 2026-12-29: the app also runs the check command once at startup. Its result is only the
+status on the About page. Before, a check at startup was left to each app.
 
 ### 4. Channels follow the version; full packages only
 

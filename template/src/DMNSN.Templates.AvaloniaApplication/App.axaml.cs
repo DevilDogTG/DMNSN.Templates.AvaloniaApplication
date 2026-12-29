@@ -31,6 +31,12 @@ public partial class App : Application
                 DataContext = _services.GetRequiredService<MainViewModel>(),
             };
 
+            // Look for an update once per start, without holding up the window. The result is the
+            // status on the About page; the service logs a failed check and never throws. Remove
+            // this if the app should contact the update source only when the user asks.
+            desktop.Startup += async (_, _) =>
+                await _services.GetRequiredService<AboutViewModel>().CheckForUpdatesAtStartupAsync();
+
             desktop.Exit += (_, _) =>
             {
                 _services?.Dispose();

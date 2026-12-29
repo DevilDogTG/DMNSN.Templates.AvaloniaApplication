@@ -8,8 +8,9 @@ namespace DMNSN.Templates.AvaloniaApplication.ViewModels;
 
 /// <summary>
 /// About page. Reports the assembly version, and is where the user checks for an update and
-/// installs it. Nothing here contacts the update source until the user asks, and only one of the
-/// two commands runs at a time.
+/// installs it. The app also starts one check by itself when it starts
+/// (<see cref="CheckForUpdatesAtStartupAsync"/>); nothing is downloaded until the user asks. Only
+/// one of the two commands runs at a time.
 /// </summary>
 public sealed partial class AboutViewModel : ViewModelBase
 {
@@ -91,6 +92,14 @@ public sealed partial class AboutViewModel : ViewModelBase
             IsBusy = false;
         }
     }
+
+    /// <summary>
+    /// The quiet check when the app starts: the same as a click on the check button, so the result
+    /// is only the status on this page. Does nothing when no update source is configured.
+    /// </summary>
+    /// <returns>A task that ends when the check has finished.</returns>
+    public Task CheckForUpdatesAtStartupAsync() =>
+        CanCheckForUpdates ? CheckForUpdatesCommand.ExecuteAsync(null) : Task.CompletedTask;
 
     /// <summary>
     /// Downloads the version the last check found and restarts the app into it. When that works
