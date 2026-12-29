@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using DMNSN.Templates.AvaloniaApplication.Core;
 using DMNSN.Templates.AvaloniaApplication.Core.Models;
 using DMNSN.Templates.AvaloniaApplication.ViewModels;
@@ -31,11 +32,14 @@ public partial class App : Application
                 DataContext = _services.GetRequiredService<MainViewModel>(),
             };
 
-            // Look for an update once per start, without holding up the window. The result is the
-            // status on the About page; the service logs a failed check and never throws. Remove
-            // this if the app should contact the update source only when the user asks.
-            desktop.Startup += async (_, _) =>
-                await _services.GetRequiredService<AboutViewModel>().CheckForUpdatesAtStartupAsync();
+            // Look for an update once per start. Background priority: it runs after the window is
+            // shown. The result is the status on the About page; the service logs a failed check
+            // and never throws. Remove this if the app should contact the update source only when
+            // the user asks.
+            var about = _services.GetRequiredService<AboutViewModel>();
+            Dispatcher.UIThread.Post(
+                async () => await about.CheckForUpdatesAtStartupAsync(),
+                DispatcherPriority.Background);
 
             desktop.Exit += (_, _) =>
             {

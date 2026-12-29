@@ -73,33 +73,40 @@ public sealed partial class AboutViewModel : ViewModelBase
     /// </summary>
     /// <returns>A task that ends when the check has finished.</returns>
     [RelayCommand(CanExecute = nameof(CanCheckForUpdates))]
-    private async Task CheckForUpdatesAsync()
+    private Task CheckForUpdatesAsync() => RunCheckAsync("No update found.");
+
+    /// <summary>
+    /// The quiet check when the app starts. A found version is shown in the status on this page;
+    /// otherwise the status stays as it was, because nobody asked and the check may have failed or
+    /// been skipped. Does nothing when no update source is configured.
+    /// </summary>
+    /// <returns>A task that ends when the check has finished.</returns>
+    public Task CheckForUpdatesAtStartupAsync() =>
+        CanCheckForUpdates ? RunCheckAsync(UpdateStatus) : Task.CompletedTask;
+
+    /// <summary>Runs one check and puts its result into <see cref="UpdateStatus"/>.</summary>
+    /// <param name="statusWithoutUpdate">The status to show when the check finds nothing.</param>
+    /// <returns>A task that ends when the check has finished.</returns>
+    private async Task RunCheckAsync(string statusWithoutUpdate)
     {
         IsBusy = true;
         try
         {
             UpdateStatus = "Checking for updates...";
 
-            _pendingUpdate = await _updateService.CheckForUpdatesAsync();
+            // Off the UI thread: the first check also starts Velopack and reads the disk.
+            _pendingUpdate = await Task.Run(_updateService.CheckForUpdatesAsync);
 
             IsUpdateAvailable = _pendingUpdate is not null;
             UpdateStatus = _pendingUpdate is { } update
                 ? $"Version {update.TargetFullRelease.Version} is available."
-                : "No update found.";
+                : statusWithoutUpdate;
         }
         finally
         {
             IsBusy = false;
         }
     }
-
-    /// <summary>
-    /// The quiet check when the app starts: the same as a click on the check button, so the result
-    /// is only the status on this page. Does nothing when no update source is configured.
-    /// </summary>
-    /// <returns>A task that ends when the check has finished.</returns>
-    public Task CheckForUpdatesAtStartupAsync() =>
-        CanCheckForUpdates ? CheckForUpdatesCommand.ExecuteAsync(null) : Task.CompletedTask;
 
     /// <summary>
     /// Downloads the version the last check found and restarts the app into it. When that works
